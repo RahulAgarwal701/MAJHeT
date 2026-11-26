@@ -61,6 +61,12 @@ def create_user(body: UserCreate, db: Session = Depends(get_db)) -> User:
     return user
 
 
+@router.get("", response_model=list[UserOut])
+def list_users(db: Session = Depends(get_db)) -> list[User]:
+    """Local, single-machine app: lets the dashboard pick a profile."""
+    return list(db.scalars(select(User).order_by(User.id)))
+
+
 @router.get("/{user_id}", response_model=UserOut)
 def get_user(user_id: int, db: Session = Depends(get_db)) -> User:
     return _get_user(db, user_id)

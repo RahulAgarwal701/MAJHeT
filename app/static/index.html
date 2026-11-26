@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MAJHeT Dashboard</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">MAJHeT <span>job helper</span></div>
+    <div id="email-mode" class="pill" title="Where approved emails go"></div>
+    <label class="user-pick">Profile
+      <select id="user-select" aria-label="Profile"></select>
+    </label>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button data-tab="home" class="active">Ask</button>
+    <button data-tab="approvals">Approvals <span id="approval-count" class="badge" hidden></span></button>
+    <button data-tab="drafts">Drafts</button>
+    <button data-tab="applications">Applications</button>
+    <button data-tab="jobs">Jobs</button>
+    <button data-tab="interview">Interview</button>
+    <button data-tab="profile">Profile</button>
+  </nav>
+
+  <main>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+
+    <!-- Ask -->
+    <section id="tab-home" class="tab active">
+      <form id="command-form" class="card">
+        <label for="command-text">What should I do?</label>
+        <textarea id="command-text" rows="3" placeholder="Find 20 entry-level AI/ML Engineer and SDE jobs in India, rank them against my resume, find my skill gaps and prepare applications for the top 5."></textarea>
+        <div class="row">
+          <div class="chips" id="examples"></div>
+          <button type="submit" class="primary" id="command-submit">Run</button>
+        </div>
+      </form>
+      <div id="run-result"></div>
+      <h3>Recent runs</h3>
+      <div id="run-list" class="list"></div>
+    </section>
+
+    <!-- Approvals -->
+    <section id="tab-approvals" class="tab">
+      <p class="hint">Nothing is sent until you approve it here. Rejecting never sends anything.</p>
+      <div id="approval-list" class="list"></div>
+    </section>
+
+    <!-- Drafts -->
+    <section id="tab-drafts" class="tab">
+      <div class="row filters">
+        <select id="draft-kind" aria-label="Draft type">
+          <option value="">All drafts</option>
+          <option value="resume">Tailored resumes</option>
+          <option value="application_email">Application emails</option>
+          <option value="follow_up_email">Follow-up emails</option>
+          <option value="learning_plan">Learning plans</option>
+          <option value="interview_plan">Interview plans</option>
+        </select>
+        <select id="draft-status" aria-label="Draft status">
+          <option value="">Any status</option>
+          <option value="draft">Waiting for review</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </div>
+      <div class="split">
+        <div id="draft-list" class="list"></div>
+        <div id="draft-view" class="card viewer"><p class="hint">Pick a draft to read or edit it.</p></div>
+      </div>
+    </section>
+
+    <!-- Applications -->
+    <section id="tab-applications" class="tab">
+      <div class="table-wrap">
+        <table id="app-table">
+          <thead><tr><th>Job</th><th>Status</th><th>Apply by</th><th>Updated</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint" id="app-empty" hidden>No applications yet. Ask me to prepare some on the Ask tab.</p>
+    </section>
+
+    <!-- Jobs -->
+    <section id="tab-jobs" class="tab">
+      <details class="card">
+        <summary>Add a job by hand</summary>
+        <form id="job-form" class="grid2">
+          <label>Title<input name="title" required></label>
+          <label>Company<input name="company" required></label>
+          <label>Location<input name="location"></label>
+          <label>Link<input name="url" type="url"></label>
+          <label class="full">Description<textarea name="description" rows="5" required minlength="20"></textarea></label>
+          <div class="full"><button class="primary" type="submit">Add job</button></div>
+        </form>
+      </details>
+      <div class="table-wrap">
+        <table id="job-table">
+          <thead><tr><th>Fit</th><th>Job</th><th>Location</th><th>Source</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Interview -->
+    <section id="tab-interview" class="tab">
+      <form id="eval-form" class="card">
+        <label for="eval-question">Practice question</label>
+        <input id="eval-question" placeholder="Tell me about a time you improved performance.">
+        <label for="eval-answer">Your answer</label>
+        <textarea id="eval-answer" rows="6"></textarea>
+        <div class="row"><span class="hint">Get interview questions on the Ask tab: "Prepare me for a Google SDE interview".</span>
+          <button class="primary" type="submit">Score my answer</button></div>
+      </form>
+      <div id="eval-result"></div>
+    </section>
+
+    <!-- Profile -->
+    <section id="tab-profile" class="tab">
+      <div class="card" id="new-user-card">
+        <h3>Create a profile</h3>
+        <form id="user-form" class="grid2">
+          <label>Full name<input name="full_name" required></label>
+          <label>Email<input name="email" type="email"></label>
+          <div class="full"><button class="primary" type="submit">Create</button></div>
+        </form>
+      </div>
+      <form id="profile-form" class="card grid2">
+        <h3 class="full">Career profile</h3>
+        <label class="full">Target roles (comma separated)<input name="target_roles"></label>
+        <label class="full">Preferred locations<input name="preferred_locations"></label>
+        <label>Experience level
+          <select name="experience_level">
+            <option value="fresher">Fresher (0-1 years)</option>
+            <option value="junior">Junior (1-3)</option>
+            <option value="mid">Mid (3-6)</option>
+            <option value="senior">Senior (6+)</option>
+          </select>
+        </label>
+        <fieldset><legend>Job types</legend>
+          <label class="inline"><input type="checkbox" name="job_types" value="internship"> Internship</label>
+          <label class="inline"><input type="checkbox" name="job_types" value="full_time"> Full-time</label>
+        </fieldset>
+        <label class="full">Preferred skills<input name="preferred_skills"></label>
+        <label>Minimum salary (INR / year)<input name="min_salary" type="number" min="0"></label>
+        <label>Prefer companies like<input name="prefer" placeholder="product-based, startup"></label>
+        <label class="full">Avoid companies<input name="avoid"></label>
+        <div class="full"><button class="primary" type="submit">Save profile</button></div>
+      </form>
+      <form id="resume-form" class="card">
+        <h3>Resume</h3>
+        <div class="row">
+          <input type="file" id="resume-file" accept=".pdf,.docx" aria-label="Resume file">
+          <button class="primary" type="submit">Upload</button>
+        </div>
+        <p id="resume-info" class="hint"></p>
+      </form>
+    </section>
+  </main>
+
+  <script src="/dashboard/app.js"></script>
+</body>
+</html>

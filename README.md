@@ -16,7 +16,7 @@ reviewable.
 | 3 | JD Analyzer, Skill Gap (+ learning plan), Resume agents with reviewable drafts | Done |
 | 4 | Job Discovery (public career boards + Remotive) | Done |
 | 5 | Application agent (approval-gated sending), follow-ups, Interview agent (questions + answer evaluation) | Done |
-| 6 | Review dashboard | Next |
+| 6 | Review dashboard | Done |
 
 ## Architecture
 
@@ -52,7 +52,7 @@ uv run alembic upgrade head   # create tables
 uv run uvicorn app.main:app --reload
 ```
 
-Open http://localhost:8000/docs for the interactive API.
+Open **http://localhost:8000** for the dashboard, or http://localhost:8000/docs for the API.
 
 Tests run against in-memory SQLite, no Docker needed:
 
@@ -186,6 +186,25 @@ for job 12" saves a plan with technical questions for the job's skills,
 scenario and behavioral questions, and what to revise first. Score your
 practice answers with `/interview/evaluate` (Claude when a key is set,
 otherwise rule-based: structure, specifics, relevance, length).
+
+## Dashboard (Phase 6)
+
+http://localhost:8000 (served by the same app, no extra install):
+
+- **Ask:** type a command or pick an example; see what each agent did.
+- **Approvals:** every pending application or follow-up, with the exact email
+  and tailored resume side by side. Approve or reject; nothing is sent before.
+- **Drafts:** read and edit resumes, emails, learning plans and interview plans.
+  Edits are saved as new versions, and editing a draft that's waiting for
+  approval updates that approval, so what you approve is exactly what's sent.
+- **Applications:** status of each application, apply links, set the email to
+  apply to, and record progress (interviewing, offer, ...).
+- **Jobs:** analysed jobs ranked by fit with missing skills, plus jobs you add.
+- **Interview:** score a practice answer.
+- **Profile:** career preferences and resume upload.
+
+The header always shows the email mode (dry run / test / LIVE). The dashboard
+has no login, so keep the server on localhost (uvicorn's default).
 
 ## Secrets
 

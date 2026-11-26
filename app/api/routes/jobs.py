@@ -6,16 +6,29 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Document, DocumentKind, DocumentStatus, Job, JobAnalysis, User
+from app.models import (
+    Application,
+    ApplicationStatus,
+    Approval,
+    ApprovalDecision,
+    Document,
+    DocumentKind,
+    DocumentStatus,
+    Job,
+    JobAnalysis,
+    User,
+)
 from app.schemas import AnalysisOut, DocumentOut, JobOut
 from app.services import audit
 
 router = APIRouter(tags=["jobs & drafts"])
+EDITABLE_APP_STATUSES = [ApplicationStatus.SHORTLISTED, ApplicationStatus.DRAFTED,
+                         ApplicationStatus.PENDING_APPROVAL, ApplicationStatus.DECLINED_BY_USER]
 
 
 class JobIn(BaseModel):
@@ -61,8 +74,20 @@ def add_job(body: JobIn, db: Session = Depends(get_db)) -> Job:
 
 
 @router.get("/jobs", response_model=list[JobOut])
-def list_jobs(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)) -> list[Job]:
-    return list(db.scalars(select(Job).order_by(Job.id.desc()).limit(limit)))
+def list_jobs(limit: int = Query(50, ge=1, le=500),
+              source: str | None = Query(None, description="Comma-separated, e.g. manual,pasted"),
+              ids: str | None = Query(None, description="Comma-separated job ids"),
+              db: Session = Depends(get_db)) -> list[Job]:
+    q = select(Job)
+    if source:
+        q = q.where(Job.source.in_([x.strip() for x in source.split(",") if x.strip()]))
+    if ids:
+        try:
+            id_list = [int(x) for x in ids.split(",") if x.strip()]
+        except ValueError:
+            raise HTTPException(422, "ids must be comma-separated integers")
+        q = q.where(Job.id.in_(id_list))
+    return list(db.scalars(q.order_by(Job.id.desc()).limit(limit)))
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)
@@ -131,8 +156,24 @@ def edit_document(user_id: int, doc_id: int, body: DocumentEdit,
                    created_by="user")
     db.add(new)
     db.flush()
+    # If the edited draft is part of an application or follow-up still waiting for approval,
+    # point it at your new version so what you approve is exactly what gets sent.
+    relinked = []
+    for app_row in db.scalars(select(Application).where(
+            Application.user_id == user_id, Application.status.in_(EDITABLE_APP_STATUSES),
+            or_(Application.email_document_id == old.id, Application.resume_document_id == old.id))):
+        if app_row.email_document_id == old.id:
+            app_row.email_document_id = new.id
+        if app_row.resume_document_id == old.id:
+            app_row.resume_document_id = new.id
+        relinked.append({"application_id": app_row.id})
+    for approval in db.scalars(select(Approval).where(
+            Approval.user_id == user_id, Approval.target_type == "document",
+            Approval.target_id == old.id, Approval.decision == ApprovalDecision.PENDING)):
+        approval.target_id = new.id
+        relinked.append({"approval_id": approval.id})
     audit.record(db, actor="user", action="document.edited", entity_type="document",
-                 entity_id=new.id, user_id=user_id, details={"parent_id": old.id})
+                 entity_id=new.id, user_id=user_id, details={"parent_id": old.id, "relinked": relinked})
     db.commit()
     return new
 

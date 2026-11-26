@@ -14,6 +14,17 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+# LangGraph's checkpointer creates and migrates its own tables (checkpoints,
+# checkpoint_blobs, ...). Keep Alembic from ever proposing to drop them.
+EXTERNAL_TABLE_PREFIXES = ("checkpoint",)
+
+
+def include_object(obj, name, type_, reflected, compare_to):
+    table = obj.table.name if type_ in ("index", "column", "unique_constraint", "foreign_key_constraint") else name
+    if reflected and compare_to is None and table and table.startswith(EXTERNAL_TABLE_PREFIXES):
+        return False
+    return True
+
 
 def run_migrations_offline() -> None:
     context.configure(
@@ -33,7 +44,8 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(connection=connection, target_metadata=target_metadata,
+                          include_object=include_object)
         with context.begin_transaction():
             context.run_migrations()
 

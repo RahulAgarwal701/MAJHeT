@@ -103,7 +103,8 @@ def _make_agent_node(intent: Intent):
         i = state["next_step"]
         params = StepParams.model_validate(state["plan"]["steps"][i].get("params") or {})
         with _session(config) as db:
-            result = agent(db, state["user_id"], params)
+            ctx = {"run_id": _run_id(config), "results": state.get("results", [])}
+            result = agent(db, state["user_id"], params, ctx)
             audit.record(db, actor=result["agent"], action=f"agent.{intent.value}",
                          entity_type="agent_run", user_id=state["user_id"],
                          details={"run_id": _run_id(config), "status": result["status"]})

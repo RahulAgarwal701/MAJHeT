@@ -13,8 +13,8 @@ reviewable.
 |---|---|---|
 | 1 | Project scaffold, Postgres schema + migrations, resume parsing, profile onboarding API | Done |
 | 2 | LangGraph Supervisor, natural-language command endpoint, approval gate | Done |
-| 3 | JD Analyzer, Skill Gap (+ learning plan), Resume agents with reviewable drafts | Next |
-| 4 | Job Discovery (public job APIs / RSS) | |
+| 3 | JD Analyzer, Skill Gap (+ learning plan), Resume agents with reviewable drafts | Done |
+| 4 | Job Discovery (public job APIs / RSS) | Next |
 | 5 | Application agent (approval-gated) and Interview agent (questions + answer evaluation) | |
 | 6 | Tests, review dashboard | |
 
@@ -99,10 +99,35 @@ with status `awaiting_approval`. It resumes only after you decide on every
 proposal, and only approved items are acted on. Paused runs are checkpointed in
 Postgres, so they survive a server restart.
 
-In Phase 2, the Job Discovery, JD Analyzer, Skill Gap, Resume and Interview
-agents are wired in but report "arrives in Phase N". Approved applications are
-marked `approved`; actually sending them (from your own email account) arrives
-in Phase 5.
+Job Discovery and Interview agents are wired in but report "arrives in Phase N".
+Approved applications are marked `approved`; actually sending them (from your
+own email account) arrives in Phase 5.
+
+## Analysis, skill gaps and tailored resumes (Phase 3)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/jobs` | Add a job by hand (title, company, description, ...) until discovery lands |
+| GET | `/jobs[/{id}]` | List / view jobs |
+| GET | `/users/{id}/analyses` | Fit analyses (`?job_id=`) |
+| GET | `/users/{id}/documents` | Drafts: tailored resumes, learning plans (`?kind=&status=&job_id=`) |
+| PUT | `/users/{id}/documents/{doc_id}` | Save your edits as a new version (original kept) |
+| POST | `/users/{id}/documents/{doc_id}/decision` | Approve or reject a draft |
+
+- **JD Analyzer** pulls required and nice-to-have skills, years of experience and
+  education from each description (Claude refines this when a key is set), then
+  scores fit deterministically so rankings are explainable:
+  `70% required skills + 10% nice-to-have + 20% experience`.
+- **Skill Gap** combines what's missing across the jobs you care about, ranks it
+  (required and frequently missing first) and saves a week-by-week learning
+  plan as a draft.
+- **Resume** drafts a tailored resume per job. It reorders and emphasises what
+  is already in your resume and **never adds skills you don't have**; a Claude
+  rewrite that mentions any unlisted skill is thrown away automatically.
+
+Commands that use these: "Analyze this job description: ...", "Analyze job 3",
+"What are my skill gaps?", "Tailor my resume for job 3", or the full pipeline
+("...rank them, identify skill gaps, and prepare tailored resumes for the top 5").
 
 ## Secrets
 

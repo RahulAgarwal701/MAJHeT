@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.agents.runner import get_graph
-from app.api.routes import commands, users
+from app.api.routes import commands, jobs, users
 
 
 @asynccontextmanager
@@ -24,6 +24,7 @@ app = FastAPI(
 )
 app.include_router(users.router)
 app.include_router(commands.router)
+app.include_router(jobs.router)
 
 
 @app.get("/health", tags=["meta"])

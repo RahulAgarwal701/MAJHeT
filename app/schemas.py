@@ -93,6 +93,44 @@ class ResumeDetail(ResumeOut):
     raw_text: str
 
 
+class JobOut(ORM):
+    id: int
+    source: str
+    title: str
+    company: str
+    location: str | None
+    url: str | None
+    employment_type: str | None
+    description: str
+    discovered_at: datetime
+
+
+class AnalysisOut(ORM):
+    id: int
+    job_id: int
+    resume_id: int | None
+    fit_score: float
+    required_skills: list[str]
+    matched_skills: list[str]
+    missing_skills: list[str]
+    summary: str
+    created_at: datetime
+    job_title: str = ""
+    company: str = ""
+
+
+class DocumentOut(ORM):
+    id: int
+    job_id: int | None
+    kind: str
+    status: str
+    version: int
+    parent_id: int | None
+    content: str
+    created_by: str
+    created_at: datetime
+
+
 class ApprovalOut(ORM):
     id: int
     run_id: str | None

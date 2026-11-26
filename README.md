@@ -91,8 +91,8 @@ configured.
 | GET | `/users/{id}/approvals` | Actions waiting for your decision (`?decision=approved` etc. for history) |
 | POST | `/users/{id}/approvals/{aid}/decision` | `{"decision": "approved" \| "rejected", "comment": ""}` |
 
-How a run works: the Supervisor plans the command into steps (with Claude when
-`ANTHROPIC_API_KEY` is set, otherwise with a keyword planner), calls each
+How a run works: the Supervisor plans the command into steps (with Gemini when
+`GEMINI_API_KEY` is set, otherwise with a keyword planner), calls each
 specialist agent in order, and consolidates the results. If any agent proposes
 an irreversible action (like submitting an application), the run **pauses**
 with status `awaiting_approval`. It resumes only after you decide on every
@@ -112,14 +112,14 @@ Postgres, so they survive a server restart.
 | POST | `/users/{id}/documents/{doc_id}/decision` | Approve or reject a draft |
 
 - **JD Analyzer** pulls required and nice-to-have skills, years of experience and
-  education from each description (Claude refines this when a key is set), then
+  education from each description (Gemini refines this when a key is set), then
   scores fit deterministically so rankings are explainable:
   `70% required skills + 10% nice-to-have + 20% experience`.
 - **Skill Gap** combines what's missing across the jobs you care about, ranks it
   (required and frequently missing first) and saves a week-by-week learning
   plan as a draft.
 - **Resume** drafts a tailored resume per job. It reorders and emphasises what
-  is already in your resume and **never adds skills you don't have**; a Claude
+  is already in your resume and **never adds skills you don't have**; a Gemini
   rewrite that mentions any unlisted skill is thrown away automatically.
 
 Commands that use these: "Analyze this job description: ...", "Analyze job 3",
@@ -184,7 +184,7 @@ approval and email modes.
 **Interview prep.** "Prepare me for a Google SDE interview" or "Interview prep
 for job 12" saves a plan with technical questions for the job's skills,
 scenario and behavioral questions, and what to revise first. Score your
-practice answers with `/interview/evaluate` (Claude when a key is set,
+practice answers with `/interview/evaluate` (Gemini when a key is set,
 otherwise rule-based: structure, specifics, relevance, length).
 
 ## Dashboard (Phase 6)
@@ -209,5 +209,5 @@ has no login, so keep the server on localhost (uvicorn's default).
 ## Secrets
 
 API keys and passwords go only in your local `.env` (gitignored). See
-`.env.example`: add `ANTHROPIC_API_KEY=...` to let Claude plan and draft, and
+`.env.example`: add a free `GEMINI_API_KEY=...` (from aistudio.google.com/apikey) to let Gemini plan and draft, and
 `SMTP_*` (with a Gmail App Password) when you want to send email.

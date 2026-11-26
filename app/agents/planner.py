@@ -1,6 +1,6 @@
 """Supervisor planning: turn a natural-language command into an ordered plan.
 
-Uses Claude (structured output) when an API key is configured, otherwise a
+Uses Gemini (structured output) when an API key is configured, otherwise a
 deterministic keyword planner so the system still works offline and in tests.
 """
 
@@ -10,11 +10,9 @@ import enum
 import logging
 import re
 
-import anthropic
 from pydantic import BaseModel, Field
 
-from app.config import get_settings
-from app.llm import get_claude
+from app.llm import llm_structured
 
 log = logging.getLogger(__name__)
 
@@ -81,36 +79,21 @@ Rules:
 
 
 def plan_command(text: str, profile: dict | None = None) -> CommandPlan:
-    client = get_claude()
-    if client is not None:
-        try:
-            return _plan_with_claude(client, text, profile or {})
-        except (anthropic.APIError, ValueError) as e:
-            log.warning("Claude planning failed (%s); using rule-based planner", e)
+    plan = _plan_with_llm(text, profile or {})
+    if plan is not None:
+        return plan
     return plan_with_rules(text, profile or {})
 
 
-def _plan_with_claude(client: anthropic.Anthropic, text: str, profile: dict) -> CommandPlan:
-    response = client.messages.parse(
-        model=get_settings().claude_model,
-        max_tokens=4000,
-        system=SYSTEM_PROMPT,
-        output_config={"effort": "low"},
-        messages=[
-            {
-                "role": "user",
-                "content": f"<candidate_profile>\n{profile}\n</candidate_profile>\n\n"
-                f"<request>\n{text}\n</request>",
-            }
-        ],
-        output_format=CommandPlan,
-    )
-    if response.stop_reason == "refusal" or response.parsed_output is None:
-        raise ValueError(f"no plan returned (stop_reason={response.stop_reason})")
-    plan = response.parsed_output
-    if not plan.steps:
-        raise ValueError("empty plan")
-    plan.planner = "claude"
+def _plan_with_llm(text: str, profile: dict) -> CommandPlan | None:
+    prompt = (f"<candidate_profile>\n{profile}\n</candidate_profile>\n\n"
+              f"<request>\n{text}\n</request>")
+    plan = llm_structured(SYSTEM_PROMPT, prompt, CommandPlan, max_tokens=4000)
+    if plan is None or not plan.steps:
+        if plan is not None:
+            log.warning("Gemini returned an empty plan; using rule-based planner")
+        return None
+    plan.planner = "gemini"
     return plan
 
 

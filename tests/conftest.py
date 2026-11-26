@@ -19,7 +19,7 @@ from sqlalchemy.pool import StaticPool
 from app import models  # noqa: F401
 from app.config import get_settings
 from app.db import Base, get_db, get_session_factory
-from app.llm import get_claude
+from app.llm import get_gemini
 from app.services import discovery
 from app.main import app
 
@@ -37,9 +37,9 @@ def _make_engine():
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path / "uploads"))
-    # Never call the real Claude API from tests; the rule-based planner is used.
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
-    get_claude.cache_clear()
+    # Never call the real Gemini API from tests; the rule-based logic is used.
+    monkeypatch.setattr(get_settings(), "gemini_api_key", None)
+    get_gemini.cache_clear()
     # Never hit real job boards from tests; tests that need jobs pass fake sources.
     monkeypatch.setattr(discovery, "get_sources", lambda: [])
     # Email can never leave a test run: dry-run only, into a temp outbox, no SMTP account.

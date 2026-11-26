@@ -2,14 +2,14 @@
 
 Hard rule: a tailored resume may reorder, emphasise and rephrase what is in the
 candidate's resume, but must never add skills or experience they don't have.
-Claude's rewrite is checked against that rule and discarded if it breaks it.
+Gemini's rewrite is checked against that rule and discarded if it breaks it.
 """
 
 from __future__ import annotations
 
 import re
 
-from app.llm import claude_text
+from app.llm import llm_text
 from app.services.resume_parser import extract_skills
 
 SECTION_ORDER = ["summary", "experience", "projects", "education", "certifications", "achievements"]
@@ -97,14 +97,14 @@ def tailor_resume(parsed: dict, raw_text: str, job: dict, fit: dict,
               f"<job>\nTitle: {job['title']}\nCompany: {job['company']}\n\n"
               f"{job.get('description', '')}\n</job>\n\n"
               f"Skills from the resume that match this job: {', '.join(fit.get('matched_skills', []))}")
-    draft = claude_text(_SYSTEM, prompt)
+    draft = llm_text(_SYSTEM, prompt)
     if draft:
         draft = re.sub(r"^```(?:markdown)?\s*|\s*```$", "", draft.strip())
         # Skills named in the job title (e.g. "Java Developer") may appear legitimately.
         allowed = parsed.get("skills", []) + extract_skills(job["title"])
         extra = unsupported_skills(draft, allowed)
         if not extra:
-            return draft.strip() + "\n", "claude", warnings
-        warnings.append("Discarded Claude's draft because it mentioned skills not in your "
+            return draft.strip() + "\n", "gemini", warnings
+        warnings.append("Discarded Gemini's draft because it mentioned skills not in your "
                         f"resume ({', '.join(extra)}); used the rule-based draft instead.")
     return tailor_rules(parsed, raw_text, job, fit, experience_level), "rules", warnings

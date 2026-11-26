@@ -32,9 +32,9 @@ class Settings(BaseSettings):
     smtp_password: str | None = None  # use an app password, never your main password
     smtp_from: str | None = None
 
-    # Claude. Leave the key unset to run with the offline rule-based planner.
-    anthropic_api_key: str | None = None
-    claude_model: str = "claude-opus-5-5"
+    # Gemini (free tier). Leave the key unset to run with the offline rule-based logic.
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.8-flash"
 
 
 @lru_cache

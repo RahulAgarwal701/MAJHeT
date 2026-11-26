@@ -6,7 +6,7 @@ import re
 
 from pydantic import BaseModel, Field
 
-from app.llm import claude_structured
+from app.llm import llm_structured
 from app.services.resume_parser import extract_skills
 
 TECH_QUESTIONS: dict[str, list[str]] = {
@@ -174,8 +174,8 @@ improvements. Be honest but encouraging."""
 
 def evaluate_answer(question: str, answer: str, job_title: str | None = None) -> AnswerEvaluation:
     prompt = f"Job: {job_title or 'not specified'}\n\n<question>\n{question}\n</question>\n\n<answer>\n{answer}\n</answer>"
-    result = claude_structured(_SYSTEM, prompt, AnswerEvaluation, effort="medium")
+    result = llm_structured(_SYSTEM, prompt, AnswerEvaluation)
     if result is not None:
-        result.evaluator = "claude"
+        result.evaluator = "gemini"
         return result
     return evaluate_rules(question, answer)

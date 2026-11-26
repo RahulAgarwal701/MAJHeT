@@ -1,7 +1,7 @@
 """Application email, follow-up email, and resume-to-DOCX conversion.
 
 Same honesty rule as tailored resumes: emails may only claim skills that are in
-the candidate's resume. A Claude draft that names any other skill is discarded.
+the candidate's resume. A Gemini draft that names any other skill is discarded.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import re
 
 from docx import Document as DocxDocument
 
-from app.llm import claude_text
+from app.llm import llm_text
 from app.services.resume_parser import EMAIL_RE as FIND_EMAIL
 from app.services.resume_parser import extract_skills
 
@@ -94,11 +94,11 @@ def draft_application_email(name: str, resume_text: str, resume_skills: list[str
     prompt = (f"<resume>\n{resume_text}\n</resume>\n\n<job>\nTitle: {job['title']}\n"
               f"Company: {job['company']}\n\n{job.get('description', '')[:6000]}\n</job>\n\n"
               f"Candidate name: {name}\nMatching skills: {', '.join(matched)}")
-    draft = claude_text(_SYSTEM, prompt)
+    draft = llm_text(_SYSTEM, prompt)
     if draft and draft.lower().startswith("subject:"):
         allowed = set(resume_skills) | set(extract_skills(job["title"]))
         if not (set(extract_skills(draft)) - allowed):
-            return draft.strip() + "\n", "claude"
+            return draft.strip() + "\n", "gemini"
     return application_email_rules(name, job, matched, highlights), "rules"
 
 

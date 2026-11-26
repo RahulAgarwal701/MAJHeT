@@ -1,6 +1,6 @@
 """Job description analysis and resume fit scoring.
 
-Requirement extraction is rule-based with an optional Claude refinement.
+Requirement extraction is rule-based with an optional Gemini refinement.
 Fit scoring is always deterministic so rankings are explainable and stable:
 
     fit = 100 * (0.70 * required_coverage
@@ -18,7 +18,7 @@ import re
 
 from pydantic import BaseModel, Field
 
-from app.llm import claude_structured
+from app.llm import llm_structured
 from app.services.resume_parser import SKILL_PATTERNS, extract_skills
 
 W_REQUIRED, W_NICE, W_EXPERIENCE = 0.70, 0.10, 0.20
@@ -85,11 +85,11 @@ summary: one sentence on the role. Do not invent requirements that are not in th
 
 def extract_requirements(jd: str) -> JDRequirements:
     rules = extract_requirements_rules(jd)
-    refined = claude_structured(_SYSTEM, f"<job_description>\n{jd}\n</job_description>",
+    refined = llm_structured(_SYSTEM, f"<job_description>\n{jd}\n</job_description>",
                                 JDRequirements)
     if refined is None or not (refined.required_skills or refined.nice_to_have_skills):
         return rules
-    refined.extractor = "claude"
+    refined.extractor = "gemini"
     return refined
 
 

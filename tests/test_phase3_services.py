@@ -71,14 +71,14 @@ def test_empty_requirements_score_full():
     assert score_fit([], JDRequirements(), "fresher")["fit_score"] == 100.0
 
 
-def test_claude_refinement_used_and_fallback(monkeypatch):
+def test_llm_refinement_used_and_fallback(monkeypatch):
     refined = JDRequirements(required_skills=["Python", "Go"], summary="x")
-    monkeypatch.setattr(jd_analyzer, "claude_structured", lambda *a, **k: refined)
+    monkeypatch.setattr(jd_analyzer, "llm_structured", lambda *a, **k: refined)
     out = extract_requirements(JD)
-    assert out.extractor == "claude" and out.required_skills == ["Python", "Go"]
-    monkeypatch.setattr(jd_analyzer, "claude_structured", lambda *a, **k: JDRequirements())
+    assert out.extractor == "gemini" and out.required_skills == ["Python", "Go"]
+    monkeypatch.setattr(jd_analyzer, "llm_structured", lambda *a, **k: JDRequirements())
     assert extract_requirements(JD).extractor == "rules"  # empty refinement ignored
-    monkeypatch.setattr(jd_analyzer, "claude_structured", lambda *a, **k: None)
+    monkeypatch.setattr(jd_analyzer, "llm_structured", lambda *a, **k: None)
     assert extract_requirements(JD).extractor == "rules"
 
 
@@ -144,23 +144,23 @@ def test_unsupported_skills_detection():
     assert unsupported_skills("Python, Docker and Kubernetes", ["Python"]) == ["Docker", "Kubernetes"]
 
 
-def test_claude_draft_accepted_when_honest(monkeypatch):
-    monkeypatch.setattr(resume_tailor, "claude_text",
+def test_llm_draft_accepted_when_honest(monkeypatch):
+    monkeypatch.setattr(resume_tailor, "llm_text",
                         lambda *a, **k: "```markdown\n# Priya\nPython and PyTorch for the ML Engineer role\n```")
     md, method, warnings = tailor_resume(PARSED, RAW, JOB, FIT, "fresher")
-    assert method == "claude" and md == "# Priya\nPython and PyTorch for the ML Engineer role\n"
+    assert method == "gemini" and md == "# Priya\nPython and PyTorch for the ML Engineer role\n"
     assert warnings == []
 
 
-def test_claude_draft_rejected_when_it_invents_skills(monkeypatch):
-    monkeypatch.setattr(resume_tailor, "claude_text", lambda *a, **k: "# Priya\nExpert in Python, Docker, AWS")
+def test_llm_draft_rejected_when_it_invents_skills(monkeypatch):
+    monkeypatch.setattr(resume_tailor, "llm_text", lambda *a, **k: "# Priya\nExpert in Python, Docker, AWS")
     md, method, warnings = tailor_resume(PARSED, RAW, JOB, FIT, "fresher")
     assert method == "rules"
     assert "AWS, Docker" in warnings[0]
     assert "Docker" not in md
 
 
-def test_claude_draft_may_name_skill_in_job_title(monkeypatch):
-    monkeypatch.setattr(resume_tailor, "claude_text", lambda *a, **k: "# P\nApplying for Go Developer (golang) role; Python")
+def test_llm_draft_may_name_skill_in_job_title(monkeypatch):
+    monkeypatch.setattr(resume_tailor, "llm_text", lambda *a, **k: "# P\nApplying for Go Developer (golang) role; Python")
     _, method, _ = tailor_resume(PARSED, RAW, {**JOB, "title": "Golang Developer"}, FIT, None)
-    assert method == "claude"
+    assert method == "gemini"

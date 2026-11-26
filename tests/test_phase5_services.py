@@ -135,14 +135,14 @@ def test_rules_email_and_split():
     assert body.rstrip().endswith("Priya")
 
 
-def test_claude_email_honesty_guard(monkeypatch):
-    monkeypatch.setattr(application_drafts, "claude_text", lambda *a, **k: "Subject: Hi\n\nI know Python and Kubernetes.\nPriya")
+def test_llm_email_honesty_guard(monkeypatch):
+    monkeypatch.setattr(application_drafts, "llm_text", lambda *a, **k: "Subject: Hi\n\nI know Python and Kubernetes.\nPriya")
     _, method = draft_application_email("Priya", "", ["Python"], JOB, ["Python"], [])
     assert method == "rules"  # Kubernetes isn't on the resume
-    monkeypatch.setattr(application_drafts, "claude_text", lambda *a, **k: "Subject: Hi\n\nI know Python.\nPriya")
+    monkeypatch.setattr(application_drafts, "llm_text", lambda *a, **k: "Subject: Hi\n\nI know Python.\nPriya")
     content, method = draft_application_email("Priya", "", ["Python"], JOB, ["Python"], [])
-    assert method == "claude" and content.startswith("Subject: Hi")
-    monkeypatch.setattr(application_drafts, "claude_text", lambda *a, **k: "Dear team, ...")
+    assert method == "gemini" and content.startswith("Subject: Hi")
+    monkeypatch.setattr(application_drafts, "llm_text", lambda *a, **k: "Dear team, ...")
     assert draft_application_email("Priya", "", ["Python"], JOB, [], [])[1] == "rules"  # no subject line
 
 
@@ -203,9 +203,9 @@ def test_tell_me_about_yourself_is_not_star():
     assert not any("STAR" in w for w in r.weak_areas)
 
 
-def test_evaluate_uses_claude_when_available(monkeypatch):
+def test_evaluate_uses_gemini_when_available(monkeypatch):
     fake = interview.AnswerEvaluation(score=7, strengths=["s"], weak_areas=["w"], tips=["t"])
-    monkeypatch.setattr(interview, "claude_structured", lambda *a, **k: fake)
-    assert evaluate_answer("q?", "a").evaluator == "claude"
-    monkeypatch.setattr(interview, "claude_structured", lambda *a, **k: None)
+    monkeypatch.setattr(interview, "llm_structured", lambda *a, **k: fake)
+    assert evaluate_answer("q?", "a").evaluator == "gemini"
+    monkeypatch.setattr(interview, "llm_structured", lambda *a, **k: None)
     assert evaluate_answer("q?", "a").evaluator == "rules"

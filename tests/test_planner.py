@@ -1,6 +1,3 @@
-from types import SimpleNamespace
-
-import anthropic
 import pytest
 
 from app.agents import planner
@@ -71,43 +68,27 @@ def test_unrelated_text_gives_empty_plan():
     assert intents("hello there", {}) == []
 
 
-class FakeMessages:
-    def __init__(self, result=None, exc=None):
-        self.result, self.exc, self.calls = result, exc, []
-
-    def parse(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.exc:
-            raise self.exc
-        return self.result
-
-
-def _fake_client(monkeypatch, messages):
-    monkeypatch.setattr(planner, "get_claude", lambda: SimpleNamespace(messages=messages))
-
-
-def test_claude_plan_used_when_available(monkeypatch):
+def test_gemini_plan_used_when_available(monkeypatch):
     plan = CommandPlan(steps=[PlanStep(intent=Intent.INTERVIEW_PREP,
                                        params=StepParams(companies=["Google"]))],
                        summary="Interview prep for Google")
-    msgs = FakeMessages(SimpleNamespace(stop_reason="end_turn", parsed_output=plan))
-    _fake_client(monkeypatch, msgs)
+    calls = []
+
+    def fake(system, prompt, schema, **kw):
+        calls.append((system, prompt, schema))
+        return plan
+
+    monkeypatch.setattr(planner, "llm_structured", fake)
     out = plan_command("Get me ready for Google", PROFILE)
-    assert out.planner == "claude"
+    assert out.planner == "gemini"
     assert out.steps[0].intent == Intent.INTERVIEW_PREP
-    call = msgs.calls[0]
-    assert call["model"] == "claude-opus-5-5"
-    assert call["output_format"] is CommandPlan
-    assert "Get me ready for Google" in call["messages"][0]["content"]
+    system, prompt, schema = calls[0]
+    assert schema is CommandPlan and "Get me ready for Google" in prompt and "interview_prep" in system
 
 
-@pytest.mark.parametrize("result,exc", [
-    (SimpleNamespace(stop_reason="refusal", parsed_output=None), None),
-    (SimpleNamespace(stop_reason="end_turn", parsed_output=CommandPlan(steps=[], summary="x")), None),
-    (None, anthropic.APIConnectionError(request=None)),
-])
-def test_falls_back_to_rules(monkeypatch, result, exc):
-    _fake_client(monkeypatch, FakeMessages(result, exc))
+@pytest.mark.parametrize("result", [None, CommandPlan(steps=[], summary="x")])
+def test_falls_back_to_rules(monkeypatch, result):
+    monkeypatch.setattr(planner, "llm_structured", lambda *a, **k: result)
     out = plan_command("Track my applications.", PROFILE)
     assert out.planner == "rules"
     assert [s.intent for s in out.steps] == [Intent.TRACK_APPLICATIONS]

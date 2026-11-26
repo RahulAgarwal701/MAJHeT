@@ -1,4 +1,4 @@
-# MAJHeT: Multi-Agent Job Helper
+# MAJHeT: Multi-Agent Job Helper Tool
 
 An autonomous job search and career operations system. You set up a career
 profile once, then give natural-language commands ("find 20 entry-level AI/ML

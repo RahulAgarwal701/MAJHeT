@@ -20,6 +20,7 @@ from app import models  # noqa: F401
 from app.config import get_settings
 from app.db import Base, get_db, get_session_factory
 from app.llm import get_claude
+from app.services import discovery
 from app.main import app
 
 
@@ -39,6 +40,8 @@ def client(tmp_path, monkeypatch):
     # Never call the real Claude API from tests; the rule-based planner is used.
     monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
     get_claude.cache_clear()
+    # Never hit real job boards from tests; tests that need jobs pass fake sources.
+    monkeypatch.setattr(discovery, "get_sources", lambda: [])
     engine = _make_engine()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)

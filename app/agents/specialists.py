@@ -27,6 +27,9 @@ from app.models import (
     JobAnalysis,
     Resume,
 )
+from datetime import datetime, timedelta, timezone
+
+from app.services import discovery
 from app.services.jd_analyzer import JDRequirements, extract_requirements, score_fit
 from app.services.resume_tailor import tailor_resume
 from app.services.skill_gap import aggregate_gaps, learning_plan, plan_markdown
@@ -82,6 +85,13 @@ def _pasted_job(db: Session, params: StepParams) -> Job:
         db.add(job)
         db.flush()
     return job
+
+
+def _discovered_from_ctx(ctx: dict) -> list[int] | None:
+    for r in reversed(ctx.get("results", [])):
+        if r.get("intent") in (Intent.FIND_JOBS.value, Intent.FIND_SIMILAR_JOBS.value) and r.get("data"):
+            return [j["job_id"] for j in r["data"].get("jobs", [])]
+    return None
 
 
 def _ranking_from_ctx(ctx: dict) -> list[dict] | None:
@@ -167,18 +177,21 @@ def _next_version(db: Session, user_id: int, job_id: int | None, kind: DocumentK
     return (current or 0) + 1
 
 
-NO_JOBS = ("There are no jobs to work with yet. Paste a job description, add one with "
-           "POST /jobs, or wait for automatic job discovery in Phase 4.")
+NO_JOBS = ("There are no jobs to work with yet. Ask me to find jobs, paste a job "
+           "description, or add one with POST /jobs.")
 
 
 # --------------------------------------------------------------------------- agents
 
 def analyze_jd(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
     cand = Candidate(db, user_id)
+    discovered = _discovered_from_ctx(ctx)
     if params.job_description:
         jobs = [_pasted_job(db, params)]
     elif params.job_ids:
         jobs = _jobs_by_ids(db, params.job_ids)
+    elif discovered:  # analyse exactly what discovery found in this run
+        jobs = _jobs_by_ids(db, discovered)
     else:
         jobs = list(db.scalars(select(Job).order_by(Job.discovered_at.desc(), Job.id.desc())
                                .limit(params.count or DEFAULT_ANALYZE_LIMIT)))
@@ -249,6 +262,64 @@ def tailor_resume_agent(db: Session, user_id: int, params: StepParams, ctx: dict
                    data={"drafts": drafts, "warnings": cand.warnings})
 
 
+def _search_query(cand: "Candidate", params: StepParams, count: int) -> discovery.SearchQuery:
+    p = cand.profile
+    prefs = (p.company_preferences or {}) if p else {}
+    return discovery.SearchQuery(
+        roles=params.roles or (list(p.target_roles) if p else []),
+        locations=params.locations or (list(p.preferred_locations) if p else []),
+        experience_level=params.experience_level or cand.level,
+        job_types=list(p.job_types) if p else [],
+        avoid_companies=list(prefs.get("avoid", [])),
+        companies=params.companies,
+        count=count,
+    )
+
+
+def _source_note(stats: dict) -> str:
+    errors = [k for k, v in stats.items() if v["status"] == "error"]
+    return f" ({len(errors)} source(s) could not be reached: {', '.join(errors)})" if errors else ""
+
+
+def find_jobs(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
+    cand = Candidate(db, user_id)
+    q = _search_query(cand, params, params.count or DEFAULT_ANALYZE_LIMIT)
+    stats = discovery.refresh_sources(db, discovery.get_sources())
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    jobs = discovery.match_jobs(db, q, since=since)
+    data = {"jobs": jobs, "query": q.__dict__, "sources": stats}
+    if not jobs:
+        return _result(Intent.FIND_JOBS, "Job Discovery Agent", "done",
+                       "No matching openings right now. Try broader roles or locations, or add "
+                       "more company boards in .env." + _source_note(stats), data=data)
+    companies = sorted({j["company"] for j in jobs})
+    msg = (f"Found {len(jobs)} matching opening(s) at {len(companies)} compan"
+           f"{'y' if len(companies) == 1 else 'ies'}: "
+           + "; ".join(f"{j['title']} at {j['company']}" for j in jobs[:3])
+           + ("..." if len(jobs) > 3 else ".") + _source_note(stats))
+    return _result(Intent.FIND_JOBS, "Job Discovery Agent", "done", msg, data=data)
+
+
+def find_similar_jobs(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
+    cand = Candidate(db, user_id)
+    ref = _jobs_by_ids(db, params.job_ids[:1])
+    if not ref:
+        ranking = _ranking_from_ctx(ctx)
+        ref = _jobs_by_ids(db, [ranking[0]["job_id"]]) if ranking else []
+    if not ref:
+        return _result(Intent.FIND_SIMILAR_JOBS, "Job Discovery Agent", "needs_input",
+                       "Tell me which job to compare against, e.g. \"Find jobs similar to job 12\".")
+    q = _search_query(cand, params, params.count or 10)
+    q.roles = []  # similarity decides relevance, not the profile's role list
+    stats = discovery.refresh_sources(db, discovery.get_sources())
+    jobs = discovery.similar_jobs(db, ref[0], q)
+    msg = (f"Found {len(jobs)} job(s) similar to {ref[0].title} at {ref[0].company}"
+           + (f", closest: {jobs[0]['title']} at {jobs[0]['company']}." if jobs else ".")
+           + _source_note(stats))
+    return _result(Intent.FIND_SIMILAR_JOBS, "Job Discovery Agent", "done", msg,
+                   data={"reference_job_id": ref[0].id, "jobs": jobs, "sources": stats})
+
+
 def track_applications(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
     rows = db.execute(
         select(Application, Job).join(Job, Job.id == Application.job_id)
@@ -300,10 +371,8 @@ def prepare_application(db: Session, user_id: int, params: StepParams, ctx: dict
 
 
 AGENTS: dict[Intent, Agent] = {
-    Intent.FIND_JOBS: _later(Intent.FIND_JOBS, "Job Discovery Agent", 4,
-                             "search job sources and save matching openings"),
-    Intent.FIND_SIMILAR_JOBS: _later(Intent.FIND_SIMILAR_JOBS, "Job Discovery Agent", 4,
-                                     "find openings similar to a job you choose"),
+    Intent.FIND_JOBS: find_jobs,
+    Intent.FIND_SIMILAR_JOBS: find_similar_jobs,
     Intent.ANALYZE_JD: analyze_jd,
     Intent.SKILL_GAP: skill_gap,
     Intent.TAILOR_RESUME: tailor_resume_agent,

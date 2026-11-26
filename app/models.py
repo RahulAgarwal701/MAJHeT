@@ -146,6 +146,19 @@ class Job(Base):
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     raw: Mapped[dict] = mapped_column(JSONType, default=dict)
     discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DiscoveryFetch(Base):
+    """When each job source was last fetched, so we stay polite to public APIs."""
+
+    __tablename__ = "discovery_fetches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_key: Mapped[str] = mapped_column(String(200), unique=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    job_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class JobAnalysis(Base):

@@ -14,8 +14,8 @@ reviewable.
 | 1 | Project scaffold, Postgres schema + migrations, resume parsing, profile onboarding API | Done |
 | 2 | LangGraph Supervisor, natural-language command endpoint, approval gate | Done |
 | 3 | JD Analyzer, Skill Gap (+ learning plan), Resume agents with reviewable drafts | Done |
-| 4 | Job Discovery (public job APIs / RSS) | Next |
-| 5 | Application agent (approval-gated) and Interview agent (questions + answer evaluation) | |
+| 4 | Job Discovery (public career boards + Remotive) | Done |
+| 5 | Application agent (approval-gated) and Interview agent (questions + answer evaluation) | Next |
 | 6 | Tests, review dashboard | |
 
 ## Architecture
@@ -99,7 +99,7 @@ with status `awaiting_approval`. It resumes only after you decide on every
 proposal, and only approved items are acted on. Paused runs are checkpointed in
 Postgres, so they survive a server restart.
 
-Job Discovery and Interview agents are wired in but report "arrives in Phase N".
+The Interview agent is wired in but reports "arrives in Phase 5".
 Approved applications are marked `approved`; actually sending them (from your
 own email account) arrives in Phase 5.
 
@@ -107,7 +107,7 @@ own email account) arrives in Phase 5.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/jobs` | Add a job by hand (title, company, description, ...) until discovery lands |
+| POST | `/jobs` | Add a job by hand (title, company, description, ...) |
 | GET | `/jobs[/{id}]` | List / view jobs |
 | GET | `/users/{id}/analyses` | Fit analyses (`?job_id=`) |
 | GET | `/users/{id}/documents` | Drafts: tailored resumes, learning plans (`?kind=&status=&job_id=`) |
@@ -128,6 +128,28 @@ own email account) arrives in Phase 5.
 Commands that use these: "Analyze this job description: ...", "Analyze job 3",
 "What are my skill gaps?", "Tailor my resume for job 3", or the full pipeline
 ("...rank them, identify skill gaps, and prepare tailored resumes for the top 5").
+
+## Job discovery (Phase 4)
+
+"Find jobs matching my profile" (or the full pipeline command) searches:
+
+- **Company career boards** with public APIs: Greenhouse (Groww, Razorpay, Druva,
+  HackerRank, InMobi, Rubrik, Databricks, Zscaler, Sigmoid, Observe.AI) and Lever
+  (Zeta, Paytm, Meesho, CRED). Change the lists with `GREENHOUSE_BOARDS` /
+  `LEVER_COMPANIES` in `.env` (the slug is the last part of the company's
+  `boards.greenhouse.io/<slug>` or `jobs.lever.co/<slug>` URL).
+- **Remotive** remote jobs (`REMOTIVE_ENABLED=false` to turn off). Per Remotive's
+  terms, each listing keeps its Remotive link and source, and the API is called
+  at most every 6 hours.
+
+Results are filtered by your roles, locations (Indian cities and states count
+as "India"; remote jobs must be open to India), experience level (seniors /
+"II" / "Lead" titles are dropped for freshers and entry-level titles are
+boosted), internship vs full-time, and companies you want to avoid. Duplicates
+are merged and every source is cached (60 minutes by default) so we stay polite.
+The JD Analyzer then ranks exactly the jobs that were found in that run.
+
+"Find jobs similar to job 12" compares skills and titles to surface related openings.
 
 ## Secrets
 

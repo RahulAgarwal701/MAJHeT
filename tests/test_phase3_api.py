@@ -60,7 +60,9 @@ def test_add_job_validation_and_duplicates(client):
 def test_main_example_pipeline_end_to_end(client):
     uid, (acme, globex, initech) = _setup(client)
     run = _cmd(client, uid, MAIN_EXAMPLE.replace("top 5", "top 2"))
-    assert run["status"] == "completed", run
+    # Phase 5: the top 2 applications are drafted and wait for approval.
+    assert run["status"] == "awaiting_approval", run
+    assert [p["action"] for p in run["pending_approvals"]] == ["submit_application"] * 2
 
     analysis = _by_intent(run, "analyze_jd")
     assert analysis["status"] == "done"

@@ -42,6 +42,12 @@ def client(tmp_path, monkeypatch):
     get_claude.cache_clear()
     # Never hit real job boards from tests; tests that need jobs pass fake sources.
     monkeypatch.setattr(discovery, "get_sources", lambda: [])
+    # Email can never leave a test run: dry-run only, into a temp outbox, no SMTP account.
+    monkeypatch.setattr(get_settings(), "email_mode", "dry_run")
+    monkeypatch.setattr(get_settings(), "outbox_dir", str(tmp_path / "outbox"))
+    monkeypatch.setattr(get_settings(), "smtp_username", None)
+    monkeypatch.setattr(get_settings(), "smtp_password", None)
+    monkeypatch.setattr(get_settings(), "email_redirect_to", None)
     engine = _make_engine()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)

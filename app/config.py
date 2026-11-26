@@ -19,6 +19,19 @@ class Settings(BaseSettings):
     discovery_cache_minutes: int = 60
     remotive_cache_minutes: int = 360
 
+    # Email sending for approved applications.
+    #   dry_run  (default) never sends; writes each email to OUTBOX_DIR as a .eml file
+    #   redirect sends every email to EMAIL_REDIRECT_TO (your own inbox) for testing
+    #   live     sends to the employer. Only set this when you are ready.
+    email_mode: str = "dry_run"
+    email_redirect_to: str | None = None
+    outbox_dir: str = "outbox"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None  # use an app password, never your main password
+    smtp_from: str | None = None
+
     # Claude. Leave the key unset to run with the offline rule-based planner.
     anthropic_api_key: str | None = None
     claude_model: str = "claude-opus-5-5"

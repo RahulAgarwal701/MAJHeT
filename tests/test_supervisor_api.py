@@ -170,7 +170,7 @@ def test_audit_trail_for_run(client):
     with client.session_factory() as db:
         actions = [r.action for r in db.scalars(select(AuditLog).where(AuditLog.user_id == uid).order_by(AuditLog.id))]
     assert actions == ["user.created", "agent.prepare_application", "approval.requested",
-                       "approval.approved", "application.executed"]
+                       "approval.approved", "submit_application.executed"]
 
 
 def test_failed_run_is_recorded(client, monkeypatch):

@@ -27,14 +27,19 @@ from sqlalchemy.orm import Session
 
 from app.agents.planner import Intent, StepParams, plan_command
 from app.agents.specialists import AGENTS
+from sqlalchemy import select
+
 from app.models import (
     Application,
     ApplicationStatus,
     Approval,
     ApprovalDecision,
     CareerProfile,
+    Document,
+    DocumentStatus,
 )
 from app.services import audit
+from app.services.sender import EmailSender
 
 
 class SupervisorState(TypedDict, total=False):
@@ -50,17 +55,7 @@ class SupervisorState(TypedDict, total=False):
 
 class ApplicationSender(Protocol):
     def send(self, db: Session, application: Application) -> dict: ...
-
-
-class NotYetConfiguredSender:
-    """Phase 2 placeholder: records approval but sends nothing.
-
-    Phase 5 replaces this with the email sender (your own account, credentials
-    from .env). Until then approved applications stay in APPROVED status.
-    """
-
-    def send(self, db: Session, application: Application) -> dict:
-        return {"sent": False, "reason": "Sending is not set up yet (arrives in Phase 5)."}
+    def send_follow_up(self, db: Session, document: Document, application: Application) -> dict: ...
 
 
 def _session(config: RunnableConfig) -> Session:
@@ -152,33 +147,62 @@ def await_approval(state: SupervisorState) -> dict:
     return {}
 
 
+def _approve_docs(db: Session, *docs: Document | None) -> None:
+    for d in docs:
+        if d is not None and d.status == DocumentStatus.DRAFT:
+            d.status = DocumentStatus.APPROVED
+
+
 def make_execute(sender: ApplicationSender):
     def execute(state: SupervisorState, config: RunnableConfig) -> dict:
         outcomes = []
         with _session(config) as db:
             for aid in state.get("approval_ids", []):
                 approval = db.get(Approval, aid)
-                if approval is None or approval.target_type != "application":
+                if approval is None:
                     continue
-                app_row = db.get(Application, approval.target_id)
-                if app_row is None:
+                decision = approval.decision
+                if approval.target_type == "application":
+                    app_row = db.get(Application, approval.target_id)
+                    if app_row is None:
+                        continue
+                    if decision == ApprovalDecision.APPROVED:
+                        app_row.status = ApplicationStatus.APPROVED
+                        _approve_docs(db, *(db.get(Document, i) for i in
+                                            (app_row.email_document_id, app_row.resume_document_id) if i))
+                        outcome = sender.send(db, app_row)
+                        if outcome.get("sent"):
+                            app_row.status = ApplicationStatus.SUBMITTED
+                            app_row.submitted_at = datetime.now(timezone.utc)
+                    elif decision == ApprovalDecision.REJECTED:
+                        app_row.status = ApplicationStatus.DECLINED_BY_USER
+                        outcome = {"sent": False, "reason": "You declined this application."}
+                    else:  # still pending: never act
+                        outcome = {"sent": False, "reason": "No decision yet."}
+                    entity = ("application", app_row.id, app_row.status.value)
+                elif approval.target_type == "document":
+                    doc = db.get(Document, approval.target_id)
+                    app_row = db.scalar(select(Application).where(
+                        Application.user_id == state["user_id"], Application.job_id == doc.job_id)) if doc else None
+                    if doc is None or app_row is None:
+                        continue
+                    if decision == ApprovalDecision.APPROVED:
+                        _approve_docs(db, doc)
+                        outcome = sender.send_follow_up(db, doc, app_row)
+                    elif decision == ApprovalDecision.REJECTED:
+                        doc.status = DocumentStatus.REJECTED
+                        outcome = {"sent": False, "reason": "You declined this email."}
+                    else:
+                        outcome = {"sent": False, "reason": "No decision yet."}
+                    entity = ("document", doc.id, doc.status.value)
+                else:
                     continue
-                if approval.decision == ApprovalDecision.APPROVED:
-                    app_row.status = ApplicationStatus.APPROVED
-                    outcome = sender.send(db, app_row)
-                    if outcome.get("sent"):
-                        app_row.status = ApplicationStatus.SUBMITTED
-                        app_row.submitted_at = datetime.now(timezone.utc)
-                elif approval.decision == ApprovalDecision.REJECTED:
-                    app_row.status = ApplicationStatus.DECLINED_BY_USER
-                    outcome = {"sent": False, "reason": "You declined this application."}
-                else:  # still pending: never act
-                    outcome = {"sent": False, "reason": "No decision yet."}
-                outcomes.append({"approval_id": aid, "application_id": app_row.id,
-                                 "decision": approval.decision.value,
-                                 "status": app_row.status.value, **outcome})
-                audit.record(db, actor="Supervisor", action="application.executed",
-                             entity_type="application", entity_id=app_row.id,
+                outcomes.append({"approval_id": aid, "action": approval.action,
+                                 "target_type": entity[0], "target_id": entity[1],
+                                 "application_id": app_row.id, "decision": decision.value,
+                                 "status": entity[2], **outcome})
+                audit.record(db, actor="Supervisor", action=f"{approval.action}.executed",
+                             entity_type=entity[0], entity_id=entity[1],
                              user_id=state["user_id"], details=outcomes[-1])
             db.commit()
         approved = sum(o["decision"] == "approved" for o in outcomes)
@@ -201,7 +225,7 @@ def build_graph(checkpointer: Any, sender: ApplicationSender | None = None):
     g.add_node("consolidate", consolidate)
     g.add_node("request_approval", request_approval)
     g.add_node("await_approval", await_approval)
-    g.add_node("execute", make_execute(sender or NotYetConfiguredSender()))
+    g.add_node("execute", make_execute(sender or EmailSender()))
 
     g.add_edge(START, "supervisor")
     g.add_conditional_edges("supervisor", route_next,

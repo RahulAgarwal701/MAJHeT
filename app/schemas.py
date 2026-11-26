@@ -131,6 +131,24 @@ class DocumentOut(ORM):
     created_at: datetime
 
 
+class ApplicationOut(ORM):
+    id: int
+    job_id: int
+    status: str
+    recipient_email: str | None
+    notes: str
+    email_document_id: int | None
+    resume_document_id: int | None
+    submitted_at: datetime | None
+    deliveries: list
+    updated_at: datetime
+    title: str = ""
+    company: str = ""
+    apply_url: str | None = None
+    email_draft: str | None = None
+    resume_draft: str | None = None
+
+
 class ApprovalOut(ORM):
     id: int
     run_id: str | None

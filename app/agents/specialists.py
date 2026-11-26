@@ -4,12 +4,12 @@ Every agent has the signature  agent(db, user_id, params, ctx) -> AgentResult,
 where ctx carries the run id and the results of earlier steps in the same run
 (so e.g. the Resume agent can use the JD Analyzer's ranking).
 
-Agents whose real logic lands in a later phase return "not_available_yet".
 """
 
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
 from typing import Any
 
@@ -23,14 +23,16 @@ from app.models import (
     CareerProfile,
     Document,
     DocumentKind,
+    DocumentStatus,
     Job,
     JobAnalysis,
     Resume,
+    User,
 )
-from datetime import datetime, timedelta, timezone
-
-from app.services import discovery
+from app.services import discovery, interview
+from app.services.application_drafts import draft_application_email, find_recipient, follow_up_email
 from app.services.jd_analyzer import JDRequirements, extract_requirements, score_fit
+from app.services.resume_parser import extract_skills
 from app.services.resume_tailor import tailor_resume
 from app.services.skill_gap import aggregate_gaps, learning_plan, plan_markdown
 
@@ -45,14 +47,6 @@ def _result(intent: Intent, agent: str, status: str, message: str, data: Any = N
     return {"intent": intent.value, "agent": agent, "status": status, "message": message,
             "data": data, "proposals": proposals or []}
 
-
-def _later(intent: Intent, agent: str, phase: int, what: str) -> Agent:
-    def run(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
-        return _result(intent, agent, "not_available_yet",
-                       f"{agent} will {what}. It arrives in Phase {phase}.",
-                       data={"received_params": params.model_dump(exclude_defaults=True)})
-    run.__name__ = f"{intent.value}_agent"
-    return run
 
 
 # --------------------------------------------------------------------------- helpers
@@ -71,6 +65,8 @@ class Candidate:
             self.warnings.append("No resume uploaded, so I matched against the skills in your "
                                  "profile. Upload a resume for accurate results.")
         self.level = self.profile.experience_level.value if self.profile else None
+        user = db.get(User, user_id)
+        self.user_name = user.full_name if user else "Candidate"
 
 
 def _pasted_job(db: Session, params: StepParams) -> Job:
@@ -339,35 +335,213 @@ def track_applications(db: Session, user_id: int, params: StepParams, ctx: dict)
                    data={"applications": apps, "counts": counts})
 
 
-def prepare_application(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
-    """Propose drafted applications for submission (nothing is sent here).
 
-    Drafting the application email arrives in Phase 5. Any application already in
-    DRAFTED status (optionally filtered to referenced job ids) moves to
-    PENDING_APPROVAL and goes to the approval gate.
+# --------------------------------------------------------------------------- Phase 5
+
+def _email_mode_note() -> str:
+    from app.config import get_settings
+    mode = get_settings().email_mode
+    return {"dry_run": " [dry run: will be saved, not sent]",
+            "redirect": " [test mode: will go to your own inbox]"}.get(mode, "")
+
+
+def _latest_doc(db: Session, user_id: int, job_id: int, kind: DocumentKind) -> Document | None:
+    for status in (DocumentStatus.APPROVED, DocumentStatus.DRAFT):
+        doc = db.scalar(select(Document).where(
+            Document.user_id == user_id, Document.job_id == job_id, Document.kind == kind,
+            Document.status == status).order_by(Document.version.desc()).limit(1))
+        if doc:
+            return doc
+    return None
+
+
+def _highlights(cand: "Candidate", matched: list[str]) -> list[str]:
+    sections = (cand.resume.parsed or {}).get("sections", {}) if cand.resume else {}
+    lines = []
+    for key in ("experience", "projects"):
+        lines += [l.strip(" -•*") for l in sections.get(key, "").splitlines() if l.strip()]
+    scored = sorted(lines, key=lambda l: -len(set(extract_skills(l)) & set(matched)))
+    return [l for l in scored if set(extract_skills(l)) & set(matched)][:3]
+
+
+DRAFTABLE = {ApplicationStatus.SHORTLISTED, ApplicationStatus.DRAFTED, ApplicationStatus.DECLINED_BY_USER}
+
+
+def _draft_application(db: Session, user_id: int, cand: "Candidate", row: dict) -> Application | None:
+    job = db.get(Job, row["job_id"])
+    app_row = db.scalar(select(Application).where(Application.user_id == user_id,
+                                                  Application.job_id == job.id))
+    if app_row is not None and app_row.status not in DRAFTABLE:
+        return None  # already pending, approved or submitted: leave it alone
+    if app_row is None:
+        app_row = Application(user_id=user_id, job_id=job.id)
+        db.add(app_row)
+
+    job_d = {"title": job.title, "company": job.company, "description": job.description}
+    resume_doc = _latest_doc(db, user_id, job.id, DocumentKind.RESUME)
+    if resume_doc is None:
+        content, _, _ = tailor_resume(cand.resume.parsed or {}, cand.resume.raw_text, job_d, row, cand.level)
+        resume_doc = Document(user_id=user_id, job_id=job.id, kind=DocumentKind.RESUME,
+                              version=_next_version(db, user_id, job.id, DocumentKind.RESUME),
+                              content=content, created_by="Resume Agent")
+        db.add(resume_doc)
+    name = (cand.resume.parsed or {}).get("name") or cand.user_name
+    content, method = draft_application_email(name, cand.resume.raw_text, cand.skills, job_d,
+                                              row.get("matched_skills", []),
+                                              _highlights(cand, row.get("matched_skills", [])))
+    email_doc = Document(user_id=user_id, job_id=job.id, kind=DocumentKind.APPLICATION_EMAIL,
+                         version=_next_version(db, user_id, job.id, DocumentKind.APPLICATION_EMAIL),
+                         content=content, created_by="Application Agent")
+    db.add(email_doc)
+    db.flush()
+    app_row.resume_document_id, app_row.email_document_id = resume_doc.id, email_doc.id
+    app_row.recipient_email = app_row.recipient_email or find_recipient(job.description)
+    app_row.status = ApplicationStatus.DRAFTED
+    db.flush()
+    return app_row
+
+
+def prepare_application(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
+    """Draft applications (email + tailored resume) and send them to the approval gate.
+
+    Targets: referenced jobs, a pasted JD, or the top-ranked jobs from this run.
+    With no targets, any applications already in DRAFTED status are proposed.
+    Nothing is sent here; sending happens only after the user approves.
     """
+    cand = Candidate(db, user_id)
+    has_targets = bool(params.job_ids or params.job_description or _ranking_from_ctx(ctx))
+    drafted_ids: list[int] | None = None
+    if has_targets:
+        drafted_ids = []
+        if params.job_ids and not params.job_description:
+            # Applications you already drafted for these jobs are proposed as they are.
+            existing = list(db.scalars(select(Application).where(
+                Application.user_id == user_id, Application.job_id.in_(params.job_ids),
+                Application.status == ApplicationStatus.DRAFTED)))
+            drafted_ids = [a.id for a in existing]
+            params = params.model_copy(update={"job_ids": [
+                j for j in params.job_ids if j not in {a.job_id for a in existing}]})
+        if params.job_ids or params.job_description or (not drafted_ids and _ranking_from_ctx(ctx)):
+            if cand.resume is None:
+                return _result(Intent.PREPARE_APPLICATION, "Application Agent", "needs_input",
+                               "Upload your resume first, then I can prepare applications.")
+            rows = _analysed_targets(db, user_id, params, ctx, cand, params.top_n or DEFAULT_TOP_N)
+            drafted_ids += [a.id for r in rows if (a := _draft_application(db, user_id, cand, r))]
+
     q = (select(Application, Job).join(Job, Job.id == Application.job_id)
-         .where(Application.user_id == user_id,
-                Application.status == ApplicationStatus.DRAFTED))
-    if params.job_ids:
+         .where(Application.user_id == user_id, Application.status == ApplicationStatus.DRAFTED))
+    if drafted_ids is not None:
+        q = q.where(Application.id.in_(drafted_ids or [-1]))
+    elif params.job_ids:
         q = q.where(Application.job_id.in_(params.job_ids))
     rows = db.execute(q.order_by(Application.id)).all()
-    if params.top_n:
+    if params.top_n and drafted_ids is None:
         rows = rows[: params.top_n]
-    proposals = []
+
+    note = _email_mode_note()
+    proposals, details = [], []
     for app_row, job in rows:
         app_row.status = ApplicationStatus.PENDING_APPROVAL
+        how = (f"email it to {app_row.recipient_email}{note}" if app_row.recipient_email
+               else "no application email in the posting, so you'll get the apply link")
         proposals.append({"target_type": "application", "target_id": app_row.id,
                           "action": "submit_application",
-                          "summary": f"Submit application for {job.title} at {job.company}"})
+                          "summary": f"Apply to {job.title} at {job.company}: {how}"})
+        details.append({"application_id": app_row.id, "job_id": job.id, "title": job.title,
+                        "company": job.company, "recipient_email": app_row.recipient_email,
+                        "email_document_id": app_row.email_document_id,
+                        "resume_document_id": app_row.resume_document_id, "apply_url": job.url})
     db.flush()
     if not proposals:
         return _result(Intent.PREPARE_APPLICATION, "Application Agent", "done",
-                       "No drafted applications are ready to submit yet. Drafting them "
-                       "automatically arrives in Phase 5.")
+                       "No applications to prepare. Rank some jobs first, or name a job "
+                       "(\"Apply to job 12\").")
     return _result(Intent.PREPARE_APPLICATION, "Application Agent", "done",
-                   f"{len(proposals)} application(s) are ready and waiting for your approval.",
-                   proposals=proposals)
+                   f"Prepared {len(proposals)} application(s). Review the email and resume drafts, "
+                   "then approve or reject each one. Nothing is sent before you approve.",
+                   data={"applications": details}, proposals=proposals)
+
+
+def follow_up_email_agent(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
+    cand = Candidate(db, user_id)
+    q = (select(Application, Job).join(Job, Job.id == Application.job_id)
+         .where(Application.user_id == user_id,
+                Application.status.in_([ApplicationStatus.SUBMITTED, ApplicationStatus.INTERVIEWING])))
+    if params.job_ids:
+        q = q.where(Application.job_id.in_(params.job_ids))
+    if params.companies:
+        q = q.where(func.lower(Job.company).in_([c.lower() for c in params.companies]))
+    found = db.execute(q.order_by(Application.submitted_at.asc().nullslast()).limit(params.top_n or 1)).all()
+    if not found:
+        return _result(Intent.FOLLOW_UP_EMAIL, "Application Agent", "needs_input",
+                       "I couldn't find a submitted application to follow up on. Name the job "
+                       "(\"Follow up on job 12\") or mark an application as submitted first.")
+    proposals, drafts = [], []
+    name = ((cand.resume.parsed or {}).get("name") if cand.resume else None) or cand.user_name
+    for app_row, job in found:
+        submitted = app_row.submitted_at
+        if submitted is not None and submitted.tzinfo is None:
+            submitted = submitted.replace(tzinfo=timezone.utc)
+        days = (datetime.now(timezone.utc) - submitted).days if submitted else None
+        doc = Document(user_id=user_id, job_id=job.id, kind=DocumentKind.FOLLOW_UP_EMAIL,
+                       version=_next_version(db, user_id, job.id, DocumentKind.FOLLOW_UP_EMAIL),
+                       content=follow_up_email(name, {"title": job.title, "company": job.company}, days),
+                       created_by="Application Agent")
+        db.add(doc)
+        db.flush()
+        drafts.append({"document_id": doc.id, "application_id": app_row.id, "job_id": job.id,
+                       "recipient_email": app_row.recipient_email})
+        if app_row.recipient_email:
+            proposals.append({"target_type": "document", "target_id": doc.id,
+                              "action": "send_follow_up",
+                              "summary": f"Send follow-up for {job.title} at {job.company} to "
+                                         f"{app_row.recipient_email}{_email_mode_note()}"})
+    msg = f"Drafted {len(drafts)} follow-up email(s)."
+    msg += (" Approve to send." if proposals else
+            " There's no email address on file for this application, so copy the draft and send it yourself.")
+    return _result(Intent.FOLLOW_UP_EMAIL, "Application Agent", "done", msg,
+                   data={"drafts": drafts}, proposals=proposals)
+
+
+def interview_prep(db: Session, user_id: int, params: StepParams, ctx: dict) -> AgentResult:
+    cand = Candidate(db, user_id)
+    job = None
+    if params.job_ids:
+        job = (_jobs_by_ids(db, params.job_ids[:1]) or [None])[0]
+    elif params.companies:
+        job = db.scalar(select(Job).where(func.lower(Job.company).in_([c.lower() for c in params.companies]))
+                        .order_by(Job.id.desc()).limit(1))
+    if job is None and not params.companies:
+        ranking = _ranking_from_ctx(ctx)
+        if ranking:
+            job = db.get(Job, ranking[0]["job_id"])
+    if job is not None:
+        req = _requirements(db, job)
+        fit = score_fit(cand.skills, req, cand.level)
+        job_d = {"title": job.title, "company": job.company}
+        required, matched = req.required_skills, fit["matched_skills"]
+        missing = fit["missing_required"] + fit["missing_nice_to_have"]
+    elif params.companies or params.roles:
+        job_d = {"title": (params.roles or ["Software Engineer"])[0],
+                 "company": (params.companies or ["the company"])[0]}
+        required, matched, missing = [], cand.skills, []
+    else:
+        return _result(Intent.INTERVIEW_PREP, "Interview Agent", "needs_input",
+                       "Which interview? Name the job or company, e.g. \"Prepare me for a Google "
+                       "SDE interview\" or \"Interview prep for job 12\".")
+    plan = interview.prep_plan(job_d, required, matched, missing)
+    doc = Document(user_id=user_id, job_id=job.id if job else None, kind=DocumentKind.INTERVIEW_PLAN,
+                   version=_next_version(db, user_id, job.id if job else None, DocumentKind.INTERVIEW_PLAN),
+                   content=interview.plan_markdown(job_d, plan), created_by="Interview Agent")
+    db.add(doc)
+    db.flush()
+    n = len(plan["technical"]) + len(plan["scenario"]) + len(plan["behavioral"])
+    msg = (f"Interview plan for {job_d['title']} at {job_d['company']} saved as #{doc.id}: {n} practice "
+           "questions. Send your answers to the answer evaluator for a score and feedback.")
+    if plan["revise_first"]:
+        msg += f" Revise first: {', '.join(plan['revise_first'])}."
+    return _result(Intent.INTERVIEW_PREP, "Interview Agent", "done", msg,
+                   data={"document_id": doc.id, "plan": plan, "job_id": job.id if job else None})
 
 
 AGENTS: dict[Intent, Agent] = {
@@ -377,9 +551,7 @@ AGENTS: dict[Intent, Agent] = {
     Intent.SKILL_GAP: skill_gap,
     Intent.TAILOR_RESUME: tailor_resume_agent,
     Intent.PREPARE_APPLICATION: prepare_application,
-    Intent.INTERVIEW_PREP: _later(Intent.INTERVIEW_PREP, "Interview Agent", 5,
-                                  "generate practice questions and score your answers"),
-    Intent.FOLLOW_UP_EMAIL: _later(Intent.FOLLOW_UP_EMAIL, "Application Agent", 5,
-                                   "draft a follow-up email for you to review"),
+    Intent.INTERVIEW_PREP: interview_prep,
+    Intent.FOLLOW_UP_EMAIL: follow_up_email_agent,
     Intent.TRACK_APPLICATIONS: track_applications,
 }

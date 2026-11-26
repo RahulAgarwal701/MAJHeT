@@ -211,7 +211,10 @@ class Application(TimestampMixin, Base):
         str_enum(ApplicationStatus), default=ApplicationStatus.SHORTLISTED
     )
     notes: Mapped[str] = mapped_column(Text, default="")
+    recipient_email: Mapped[str | None] = mapped_column(String(320))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Delivery log: [{"at", "kind", "mode", "to", "result", ...}]
+    deliveries: Mapped[list] = mapped_column(JSONType, default=list)
 
 
 class RunStatus(str, enum.Enum):

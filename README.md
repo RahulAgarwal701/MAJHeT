@@ -15,8 +15,8 @@ reviewable.
 | 2 | LangGraph Supervisor, natural-language command endpoint, approval gate | Done |
 | 3 | JD Analyzer, Skill Gap (+ learning plan), Resume agents with reviewable drafts | Done |
 | 4 | Job Discovery (public career boards + Remotive) | Done |
-| 5 | Application agent (approval-gated) and Interview agent (questions + answer evaluation) | Next |
-| 6 | Tests, review dashboard | |
+| 5 | Application agent (approval-gated sending), follow-ups, Interview agent (questions + answer evaluation) | Done |
+| 6 | Review dashboard | Next |
 
 ## Architecture
 
@@ -99,9 +99,6 @@ with status `awaiting_approval`. It resumes only after you decide on every
 proposal, and only approved items are acted on. Paused runs are checkpointed in
 Postgres, so they survive a server restart.
 
-The Interview agent is wired in but reports "arrives in Phase 5".
-Approved applications are marked `approved`; actually sending them (from your
-own email account) arrives in Phase 5.
 
 ## Analysis, skill gaps and tailored resumes (Phase 3)
 
@@ -151,7 +148,47 @@ The JD Analyzer then ranks exactly the jobs that were found in that run.
 
 "Find jobs similar to job 12" compares skills and titles to surface related openings.
 
+## Applications, follow-ups and interviews (Phase 5)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/users/{id}/applications[/{app_id}]` | Applications with their email and resume drafts and a delivery log |
+| PATCH | `/users/{id}/applications/{app_id}` | Set the address to apply to, add notes, or record progress (`submitted`, `interviewing`, `offer`, `rejected`, `withdrawn`) |
+| GET | `/users/{id}/email-settings` | Where approved emails go right now (never shows secrets) |
+| POST | `/users/{id}/interview/evaluate` | Score a practice answer: `{"question", "answer", "job_id"?}` |
+
+**Applying.** "Apply to job 12", or "...prepare application emails for the top 5",
+drafts an application email plus a tailored resume per job and pauses for your
+approval. After you approve:
+
+- If the posting explicitly says to apply by email, the email is sent from your
+  account with your tailored resume attached as a .docx.
+- Otherwise (most career-board jobs), you get the job's apply link. Addresses
+  meant for accommodation requests, questions or privacy are never used.
+
+**Email safety switch (`EMAIL_MODE` in `.env`):**
+
+| Mode | What happens on approval |
+|---|---|
+| `dry_run` (default) | Nothing is sent. Each email is saved to `outbox/` as a .eml file you can open |
+| `redirect` | Sent, but only to `EMAIL_REDIRECT_TO` (your own inbox), subject marked `[TEST, would go to ...]` |
+| `live` | Sent to the employer, and the application becomes `submitted` |
+
+Only `live` delivery marks an application as submitted. Rejecting an approval
+never sends anything.
+
+**Follow-ups.** "Prepare a follow-up email" drafts one for your oldest
+submitted application; with an address on file it goes through the same
+approval and email modes.
+
+**Interview prep.** "Prepare me for a Google SDE interview" or "Interview prep
+for job 12" saves a plan with technical questions for the job's skills,
+scenario and behavioral questions, and what to revise first. Score your
+practice answers with `/interview/evaluate` (Claude when a key is set,
+otherwise rule-based: structure, specifics, relevance, length).
+
 ## Secrets
 
-API keys go only in your local `.env` (gitignored). See `.env.example`:
-add `ANTHROPIC_API_KEY=...` there to let Claude plan commands.
+API keys and passwords go only in your local `.env` (gitignored). See
+`.env.example`: add `ANTHROPIC_API_KEY=...` to let Claude plan and draft, and
+`SMTP_*` (with a Gmail App Password) when you want to send email.

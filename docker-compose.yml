@@ -1,0 +1,18 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: majhet
+      POSTGRES_PASSWORD: majhet
+      POSTGRES_DB: majhet
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U majhet"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:

@@ -144,3 +144,44 @@ describe("signed-in pages", () => {
     expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
   });
 });
+
+describe("registration", () => {
+  it("creates an account and opens profile setup with a welcome note", async () => {
+    let signedIn = false;
+    mockApi({
+      ...BASE,
+      "GET /auth/me": () => (signedIn ? { body: USER } : { status: 401, body: { detail: "x" } }),
+      "POST /auth/register": () => { signedIn = true; return { status: 201, body: USER }; },
+      "GET /users/7/profile": () => ({ status: 404, body: { detail: "Profile not set up yet" } }),
+      "GET /users/7/resumes": [],
+    });
+    renderApp("/register");
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Full name"), "Priya Sharma");
+    await user.type(screen.getByLabelText("Email"), "priya@example.com");
+    await user.type(screen.getByLabelText("Password"), "long enough pw");
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+    expect(await screen.findByText(/Welcome aboard/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Your career profile" })).toBeInTheDocument();
+  });
+});
+
+describe("profile", () => {
+  it("keeps every chip when several are added quickly, and saves them", async () => {
+    let saved: unknown = null;
+    mockApi({
+      ...BASE,
+      "GET /users/7/profile": () => ({ status: 404, body: { detail: "none" } }),
+      "GET /users/7/resumes": [],
+      "PUT /users/7/profile": (_u: string, init: RequestInit) => { saved = JSON.parse(String(init.body)); return { body: saved }; },
+    });
+    renderApp("/profile");
+    await screen.findByRole("heading", { name: "Your career profile" });
+    const chip = (t: string) => screen.getAllByRole("button").find((b) => b.textContent?.trim() === t)!;
+    // Click without awaiting re-renders in between (the bug this guards against).
+    [chip("AI/ML Engineer"), chip("SDE"), chip("India"), chip("Remote")].forEach((b) => b.click());
+    await userEvent.setup().click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toMatchObject({ target_roles: ["AI/ML Engineer", "SDE"], preferred_locations: ["India", "Remote"] });
+  });
+});

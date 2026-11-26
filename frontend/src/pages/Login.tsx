@@ -19,13 +19,13 @@ const AGENTS = [
 
 function CrewOrbit() {
   return (
-    <div className="relative mx-auto mt-10 aspect-square w-full max-w-sm" aria-hidden>
+    <div className="relative mx-auto mt-10 aspect-square w-full max-w-[19rem]" aria-hidden>
       <div className="absolute inset-0 rounded-full border border-white/8" />
       <div className="absolute inset-10 rounded-full border border-white/6" />
       <div className="absolute inset-0 animate-sweep rounded-full bg-[conic-gradient(from_0deg,rgba(127,150,255,0.25),transparent_30%)]" />
       <motion.div className="absolute inset-0" animate={{ rotate: 360 }} transition={{ duration: 60, repeat: Infinity, ease: "linear" }}>
         {AGENTS.map(({ icon: Icon, label, angle }) => (
-          <div key={label} className="absolute left-1/2 top-1/2" style={{ transform: `rotate(${angle}deg) translate(min(42vw, 170px)) rotate(-${angle}deg)` }}>
+          <div key={label} className="absolute left-1/2 top-1/2" style={{ transform: `rotate(${angle}deg) translate(135px) rotate(-${angle}deg)` }}>
             <motion.div animate={{ rotate: -360 }} transition={{ duration: 60, repeat: Infinity, ease: "linear" }}
               className="glass -translate-x-1/2 -translate-y-1/2 flex items-center gap-2 px-3 py-2 text-xs font-semibold whitespace-nowrap">
               <Icon className="size-4 text-brand-300" /> {label}
@@ -52,8 +52,10 @@ export function Login({ mode }: { mode: "login" | "register" }) {
   const [error, setError] = useState<string | null>(null);
   const isRegister = mode === "register";
   const from = (location.state as { from?: string } | null)?.from ?? "/";
+  // Where to go once signed in. New accounts go to setup first.
+  const [target, setTarget] = useState<{ to: string; state?: unknown } | null>(null);
 
-  if (user) return <Navigate to={from} replace />;
+  if (user) return <Navigate to={target?.to ?? from} state={target?.state} replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -62,8 +64,8 @@ export function Login({ mode }: { mode: "login" | "register" }) {
     setBusy(true);
     try {
       const u = isRegister ? await api.register(name.trim(), email.trim(), password) : await api.login(email.trim(), password);
+      setTarget(isRegister ? { to: "/profile", state: { welcome: true } } : { to: from });
       setUser(u);
-      navigate(isRegister ? "/profile" : from, { replace: true, state: isRegister ? { welcome: true } : undefined });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {

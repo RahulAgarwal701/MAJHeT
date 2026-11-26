@@ -18,21 +18,24 @@ const EMPTY: ProfileIn = {
   min_salary: null, salary_currency: "INR", company_preferences: { prefer: ["product-based"], avoid: [], target_companies: [] },
 };
 
-function TagInput({ id, label, values, onChange, ideas }: { id: string; label: string; values: string[]; onChange: (v: string[]) => void; ideas: string[] }) {
+type ListUpdate = (update: (prev: string[]) => string[]) => void;
+
+/** Tag list editor. Updates are functional so quick successive clicks never overwrite each other. */
+function TagInput({ id, label, values, onChange, ideas }: { id: string; label: string; values: string[]; onChange: ListUpdate; ideas: string[] }) {
   const [draft, setDraft] = useState("");
-  const add = (v: string) => { const t = v.trim(); if (t && !values.includes(t)) onChange([...values, t]); setDraft(""); };
+  const add = (v: string) => { const t = v.trim(); if (t) onChange((prev) => (prev.includes(t) ? prev : [...prev, t])); setDraft(""); };
   return (
     <div>
       <label className="label" htmlFor={id}>{label}</label>
       <div className="input flex min-h-11 flex-wrap items-center gap-1.5 py-1.5">
         {values.map((v) => (
           <span key={v} className="inline-flex items-center gap-1 rounded-lg bg-brand-500/20 px-2 py-0.5 text-xs font-semibold text-brand-300">
-            {v}<button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))}><X className="size-3" /></button>
+            {v}<button type="button" aria-label={`Remove ${v}`} onClick={() => onChange((prev) => prev.filter((x) => x !== v))}><X className="size-3" /></button>
           </span>
         ))}
         <input id={id} className="min-w-28 flex-1 bg-transparent text-sm focus:outline-none" value={draft} placeholder="Type and press Enter"
           onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(draft); } else if (e.key === "Backspace" && !draft) onChange(values.slice(0, -1)); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(draft); } else if (e.key === "Backspace" && !draft) onChange((prev) => prev.slice(0, -1)); }}
           onBlur={() => draft && add(draft)} />
       </div>
       <div className="mt-1.5 flex flex-wrap gap-1">
@@ -116,12 +119,12 @@ export function Profile() {
 
         <form onSubmit={submit} className="glass space-y-5 p-5">
           <h2 className="font-semibold">2. What you're looking for</h2>
-          <TagInput id="roles" label="Target roles" values={form.target_roles} ideas={ROLE_IDEAS} onChange={(v) => setForm({ ...form, target_roles: v })} />
-          <TagInput id="locations" label="Preferred locations" values={form.preferred_locations} ideas={CITY_IDEAS} onChange={(v) => setForm({ ...form, preferred_locations: v })} />
+          <TagInput id="roles" label="Target roles" values={form.target_roles} ideas={ROLE_IDEAS} onChange={(fn) => setForm((f) => ({ ...f, target_roles: fn(f.target_roles) }))} />
+          <TagInput id="locations" label="Preferred locations" values={form.preferred_locations} ideas={CITY_IDEAS} onChange={(fn) => setForm((f) => ({ ...f, preferred_locations: fn(f.preferred_locations) }))} />
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="level">Experience level</label>
-              <select id="level" className="input" value={form.experience_level} onChange={(e) => setForm({ ...form, experience_level: e.target.value as ProfileIn["experience_level"] })}>
+              <select id="level" className="input" value={form.experience_level} onChange={(e) => { const v = e.target.value as ProfileIn["experience_level"]; setForm((f) => ({ ...f, experience_level: v })); }}>
                 <option value="fresher">Fresher (0-1 years)</option><option value="junior">Junior (1-3)</option><option value="mid">Mid (3-6)</option><option value="senior">Senior (6+)</option>
               </select>
             </div>
@@ -135,18 +138,18 @@ export function Profile() {
               </div>
             </div>
           </div>
-          <TagInput id="skills" label="Skills you want to use" values={form.preferred_skills} ideas={SKILL_IDEAS} onChange={(v) => setForm({ ...form, preferred_skills: v })} />
+          <TagInput id="skills" label="Skills you want to use" values={form.preferred_skills} ideas={SKILL_IDEAS} onChange={(fn) => setForm((f) => ({ ...f, preferred_skills: fn(f.preferred_skills) }))} />
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="salary">Minimum salary (INR / year)</label>
               <input id="salary" type="number" min={0} className="input" value={form.min_salary ?? ""} placeholder="e.g. 600000"
-                onChange={(e) => setForm({ ...form, min_salary: e.target.value ? Number(e.target.value) : null })} />
+                onChange={(e) => { const v = e.target.value ? Number(e.target.value) : null; setForm((f) => ({ ...f, min_salary: v })); }} />
             </div>
             <TagInput id="avoid" label="Companies to avoid" values={form.company_preferences.avoid} ideas={[]}
-              onChange={(v) => setForm({ ...form, company_preferences: { ...form.company_preferences, avoid: v } })} />
+              onChange={(fn) => setForm((f) => ({ ...f, company_preferences: { ...f.company_preferences, avoid: fn(f.company_preferences.avoid) } }))} />
           </div>
           <TagInput id="prefer" label="Prefer companies like" values={form.company_preferences.prefer} ideas={["product-based", "startup", "MNC"]}
-            onChange={(v) => setForm({ ...form, company_preferences: { ...form.company_preferences, prefer: v } })} />
+            onChange={(fn) => setForm((f) => ({ ...f, company_preferences: { ...f.company_preferences, prefer: fn(f.company_preferences.prefer) } }))} />
           <button className="btn-primary w-full" disabled={save.isPending}>{save.isPending ? <Spinner /> : "Save profile"}</button>
         </form>
       </div>

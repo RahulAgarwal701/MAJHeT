@@ -28,7 +28,11 @@ function ApprovalCard({ a }: { a: Approval }) {
     mutationFn: (d: "approved" | "rejected") => api.decide(uid, a.id, d),
     onSuccess: (run, d) => {
       const ex = run.execution.find((e) => e.approval_id === a.id);
-      toast(ex?.reason ? `${d === "approved" ? "Approved" : "Rejected"}: ${ex.reason}` : d === "approved" ? "Approved." : "Rejected. Nothing was sent.");
+      const left = run.pending_approvals.length;
+      const verb = d === "approved" ? "Approved" : "Rejected";
+      toast(ex?.reason ? `${verb}: ${ex.reason}`
+        : left > 0 ? `${verb}. It's applied once you've decided the other ${left} item${left > 1 ? "s" : ""} from this run.`
+        : d === "approved" ? "Approved." : "Rejected. Nothing was sent.");
       ["approvals", "stats", "applications", "documents", "runs"].forEach((k) => qc.invalidateQueries({ queryKey: [k, uid] }));
     },
     onError: (e) => toast(e instanceof Error ? e.message : "Failed", "error"),
@@ -96,7 +100,7 @@ export function Approvals() {
   return (
     <div>
       <PageHeader eyebrow="Human in the loop" title="Approvals"
-        subtitle={<span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-4 text-mint-400" /> Nothing is sent until you approve it. Rejecting never sends anything.</span>} />
+        subtitle={<span className="inline-flex flex-wrap items-center gap-1.5"><ShieldCheck className="size-4 text-mint-400" /> Nothing is sent until you approve it, and rejecting never sends anything. Items from one request are applied together once you've decided all of them.</span>} />
       {q.isLoading && <div className="space-y-4"><Skeleton className="h-64" /><Skeleton className="h-64" /></div>}
       {q.data?.length === 0 && (
         <EmptyState icon={<Inbox className="size-6" />} title="You're all caught up"

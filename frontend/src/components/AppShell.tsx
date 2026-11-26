@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
@@ -47,6 +48,7 @@ export function AppShell() {
   const location = useLocation();
   const { data: pending } = useQuery({ queryKey: ["approvals", uid], queryFn: () => api.approvals(uid), refetchInterval: 30_000 });
   const pendingCount = pending?.length ?? 0;
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [location.pathname]);
 
   return (
     <div className="min-h-dvh">

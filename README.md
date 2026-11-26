@@ -17,6 +17,7 @@ reviewable.
 | 4 | Job Discovery (public career boards + Remotive) | Done |
 | 5 | Application agent (approval-gated sending), follow-ups, Interview agent (questions + answer evaluation) | Done |
 | 6 | Review dashboard | Done |
+| 7 | Gemini (free tier), accounts and login, new React web app | Done |
 
 ## Architecture
 
@@ -42,25 +43,31 @@ PostgreSQL tables: `users`, `career_profiles`, `resumes`, `jobs`,
 
 ## Running locally
 
-Requires Docker and [uv](https://docs.astral.sh/uv/).
+Requires Docker, [uv](https://docs.astral.sh/uv/) and Node.js 20+.
 
 ```bash
-cp .env.example .env          # edit locally; never commit .env
-docker compose up -d db       # Postgres 16 + pgvector on localhost:5433
-uv sync                       # create .venv and install dependencies
-uv run alembic upgrade head   # create tables
-uv run uvicorn app.main:app --reload
+cp .env.example .env              # edit locally; never commit .env
+docker compose up -d db           # Postgres 16 + pgvector on localhost:5433
+uv sync                           # Python dependencies
+uv run alembic upgrade head       # create / update tables
+cd frontend && npm install && npm run build && cd ..   # build the web app (once, and after UI changes)
+uv run uvicorn app.main:app       # http://localhost:8000
 ```
 
-Open **http://localhost:8000** for the dashboard, or http://localhost:8000/docs for the API.
+Open **http://localhost:8000**, create an account, upload your resume and set
+your profile. The API is under `/api` (docs at http://localhost:8000/docs).
 
-Tests run against in-memory SQLite, no Docker needed:
+For UI development with hot reload, run the API as above and, in another
+terminal, `cd frontend && npm run dev` (http://localhost:5173, proxies `/api`).
+
+### Tests
 
 ```bash
-uv run pytest
+uv run pytest                     # backend (in-memory SQLite, no Docker needed)
+cd frontend && npm test && npm run typecheck   # web app
 ```
 
-To run the same suite against Postgres:
+Backend tests against Postgres:
 
 ```bash
 docker compose exec db psql -U majhet -c 'CREATE DATABASE majhet_test'
@@ -187,27 +194,32 @@ scenario and behavioral questions, and what to revise first. Score your
 practice answers with `/interview/evaluate` (Gemini when a key is set,
 otherwise rule-based: structure, specifics, relevance, length).
 
-## Dashboard (Phase 6)
+## Web app
 
-http://localhost:8000 (served by the same app, no extra install):
+React + TypeScript + Vite, styled with Tailwind CSS and animated with Motion,
+data via TanStack Query, charts with Recharts. Pages:
 
-- **Ask:** type a command or pick an example; see what each agent did.
-- **Approvals:** every pending application or follow-up, with the exact email
-  and tailored resume side by side. Approve or reject; nothing is sent before.
-- **Drafts:** read and edit resumes, emails, learning plans and interview plans.
-  Edits are saved as new versions, and editing a draft that's waiting for
-  approval updates that approval, so what you approve is exactly what's sent.
-- **Applications:** status of each application, apply links, set the email to
-  apply to, and record progress (interviewing, offer, ...).
-- **Jobs:** analysed jobs ranked by fit with missing skills, plus jobs you add.
-- **Interview:** score a practice answer.
-- **Profile:** career preferences and resume upload.
+- **Login / Create account:** accounts with hashed passwords; sessions are an
+  httpOnly cookie. Each person only ever sees their own data.
+- **Overview:** your numbers, application pipeline, fit chart, skills to work
+  on and recent activity.
+- **Ask the crew:** plain-language commands with a live agent timeline.
+- **Approvals:** email and tailored resume side by side, edit first, then
+  approve or reject. Items from one request are applied together.
+- **Jobs:** analysed jobs ranked by fit, with matched and missing skills.
+- **Companies:** every career board the crew watches, open roles, roles in
+  India, roles that fit you, and a one-click "find my roles here".
+- **Applications:** board and list views; record progress yourself.
+- **Drafts:** edit resumes, emails and plans; edits become new versions and
+  pending approvals switch to your edit.
+- **Interview:** score a practice answer with strengths, weak spots and tips.
+- **Profile:** resume drag-and-drop and job preferences.
 
-The header always shows the email mode (dry run / test / LIVE). The dashboard
-has no login, so keep the server on localhost (uvicorn's default).
+The header always shows the email mode (dry run / test / LIVE).
 
 ## Secrets
 
-API keys and passwords go only in your local `.env` (gitignored). See
+API keys and passwords go only in your local `.env` (gitignored). The login
+session key is created automatically in `.secret_key` (also gitignored). See
 `.env.example`: add a free `GEMINI_API_KEY=...` (from aistudio.google.com/apikey) to let Gemini plan and draft, and
 `SMTP_*` (with a Gmail App Password) when you want to send email.

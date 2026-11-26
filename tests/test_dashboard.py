@@ -1,41 +1,33 @@
 import email
-import re
 from email import policy
 from pathlib import Path
 
 from app.config import get_settings
 from tests.test_phase5_api import _cmd, _decide, _outbox, _setup
 
-STATIC = Path(__file__).resolve().parents[1] / "app" / "static"
 
 
-def test_dashboard_served_and_root_redirects(client):
-    r = client.get("/dashboard/")
-    assert r.status_code == 200 and "<title>MAJHeT Dashboard</title>" in r.text
-    assert client.get("/dashboard/app.js").status_code == 200
-    assert client.get("/dashboard/style.css").status_code == 200
-    r = client.get("/", follow_redirects=False)
-    assert r.status_code == 307 and r.headers["location"] == "/dashboard/"
-
-
-def test_dashboard_never_renders_data_as_html():
-    js = "\n".join(l for l in (STATIC / "app.js").read_text().splitlines() if not l.strip().startswith("//"))
-    assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js
-    assert "document.write" not in js
-    # External links open safely.
-    for m in re.finditer(r'target: "_blank"[^}]*', js):
-        assert "noopener" in m.group(0)
-
-
-def test_every_api_path_used_by_dashboard_exists(client):
-    js = (STATIC / "app.js").read_text()
-    routes = set(client.app.openapi()["paths"])
-    used = set(re.findall(r'U\("(/[a-z\-/]+)', js)) | set(re.findall(r'api\("(/[a-z\-]+)', js))
-    for path in used:
-        candidates = {f"/users/{{user_id}}{path}", path}
-        ok = any(re.fullmatch(re.sub(r"\{[^}]+\}", "[^/]+", r), c.replace("{user_id}", "1"))
-                 for r in routes for c in candidates)
-        assert ok, f"dashboard calls {path} but no route matches"
+def test_web_app_served_with_spa_fallback(client):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    web = TestClient(app)
+    dist = Path(__file__).resolve().parents[1] / "app" / "frontend_dist"
+    if not (dist / "index.html").exists():
+        import pytest
+        pytest.skip("frontend not built")
+    for path in ["/", "/login", "/jobs", "/companies", "/approvals?x=1", "/some/deep/link"]:
+        r = web.get(path)
+        assert r.status_code == 200 and '<div id="root">' in r.text, path
+    assert web.get("/favicon.svg").headers["content-type"].startswith("image/svg")
+    asset = next((dist / "assets").glob("*.js")).name
+    assert web.get(f"/assets/{asset}").status_code == 200
+    # API paths never fall through to the web app.
+    assert web.get("/api/jobs/999999").status_code == 404
+    assert web.get("/api/nope").status_code == 404
+    assert web.get("/api/health").json() == {"status": "ok"}
+    assert "root:" not in web.get("/..%2F..%2Fetc/passwd").text
+    r = web.get("/dashboard/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/"
 
 
 def test_editing_pending_application_email_sends_the_edit(client):
@@ -87,3 +79,18 @@ def test_jobs_filters(client):
     assert len(client.get("/jobs?source=manual,pasted").json()) == 2
     assert client.get("/jobs?source=greenhouse").json() == []
     assert client.get("/jobs?ids=1,x").status_code == 422
+
+
+def test_every_api_call_in_the_web_app_has_a_route(client):
+    """Cross-check frontend/src/api/client.ts against the backend's real routes."""
+    import re as _re
+    src = (Path(__file__).resolve().parents[1] / "frontend" / "src" / "api" / "client.ts").read_text()
+    routes = set(client.app.openapi()["paths"])
+    calls = set(_re.findall(r'request<[^>]+>\(\s*"(/[^"?]+)', src))
+    calls |= {"/users/{user_id}" + p for p in _re.findall(r'u\(id, `?"?(/[a-z\-/${}A-Za-z]+)', src)}
+    assert len(calls) > 15
+    for path in calls:
+        norm = _re.sub(r"\$\{[^}]+\}", "X", path).split("?")[0]
+        ok = any(_re.fullmatch(_re.sub(r"\{[^}]+\}", "[^/]+", r.removeprefix("/api")), norm.replace("{user_id}", "1"))
+                 for r in routes)
+        assert ok, f"web app calls {path} but the API has no such route"

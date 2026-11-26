@@ -76,7 +76,8 @@ def client(tmp_path, monkeypatch, auth_enforced):
         # Most tests exercise features, not login: act as an already signed-in user.
         app.dependency_overrides[get_current_user] = lambda: None
         app.dependency_overrides[authorize_path_user] = lambda: None
-    with TestClient(app) as c:
+    # The API is served under /api; tests use API-relative paths like /users/1/profile.
+    with TestClient(app, base_url="http://testserver/api") as c:
         c.session_factory = TestSession
         yield c
     app.dependency_overrides.clear()

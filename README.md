@@ -7,18 +7,6 @@ the work and delegates to specialist agents. **Nothing is ever submitted
 without your explicit approval**, and every resume or email draft stays
 reviewable.
 
-## Status
-
-| Phase | Scope | State |
-|---|---|---|
-| 1 | Project scaffold, Postgres schema + migrations, resume parsing, profile onboarding API | Done |
-| 2 | LangGraph Supervisor, natural-language command endpoint, approval gate | Done |
-| 3 | JD Analyzer, Skill Gap (+ learning plan), Resume agents with reviewable drafts | Done |
-| 4 | Job Discovery (public career boards + Remotive) | Done |
-| 5 | Application agent (approval-gated sending), follow-ups, Interview agent (questions + answer evaluation) | Done |
-| 6 | Review dashboard | Done |
-| 7 | Gemini (free tier), accounts and login, new React web app | Done |
-
 ## Architecture
 
 ```

@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import authorize_path_user
 from app.config import get_settings
 from app.db import get_db
 from app.models import CareerProfile, Resume, User
@@ -22,7 +23,7 @@ from app.schemas import (
 from app.services import audit
 from app.services.resume_parser import UnsupportedResumeError, parse_resume
 
-router = APIRouter(prefix="/users", tags=["onboarding"])
+router = APIRouter(prefix="/users", tags=["onboarding"], dependencies=[Depends(authorize_path_user)])
 
 
 def _get_user(db: Session, user_id: int) -> User:
@@ -47,7 +48,7 @@ def _profile_out(db: Session, profile: CareerProfile) -> ProfileOut:
     return out
 
 
-@router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def create_user(body: UserCreate, db: Session = Depends(get_db)) -> User:
     user = User(full_name=body.full_name, email=body.email)
     db.add(user)
@@ -59,12 +60,6 @@ def create_user(body: UserCreate, db: Session = Depends(get_db)) -> User:
     audit.record(db, actor="user", action="user.created", entity_type="user", entity_id=user.id, user_id=user.id)
     db.commit()
     return user
-
-
-@router.get("", response_model=list[UserOut])
-def list_users(db: Session = Depends(get_db)) -> list[User]:
-    """Local, single-machine app: lets the dashboard pick a profile."""
-    return list(db.scalars(select(User).order_by(User.id)))
 
 
 @router.get("/{user_id}", response_model=UserOut)

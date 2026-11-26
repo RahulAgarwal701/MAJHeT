@@ -84,6 +84,7 @@ class User(TimestampMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     full_name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str | None] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(String(300))
 
     profile: Mapped["CareerProfile | None"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"

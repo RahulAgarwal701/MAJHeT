@@ -18,13 +18,6 @@ def test_dashboard_served_and_root_redirects(client):
     assert r.status_code == 307 and r.headers["location"] == "/dashboard/"
 
 
-def test_list_users(client):
-    assert client.get("/users").json() == []
-    client.post("/users", json={"full_name": "A"})
-    client.post("/users", json={"full_name": "B"})
-    assert [u["full_name"] for u in client.get("/users").json()] == ["A", "B"]
-
-
 def test_dashboard_never_renders_data_as_html():
     js = "\n".join(l for l in (STATIC / "app.js").read_text().splitlines() if not l.strip().startswith("//"))
     assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js

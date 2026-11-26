@@ -6,3 +6,4 @@ __pycache__/
 uploads/
 .DS_Store
 outbox/
+.secret_key

@@ -8,6 +8,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import authorize_path_user
 from app.config import get_settings
 from app.db import get_db
 from app.models import Application, ApplicationStatus, Document, Job, User
@@ -15,7 +16,8 @@ from app.schemas import ApplicationOut
 from app.services import audit
 from app.services.interview import AnswerEvaluation, evaluate_answer
 
-router = APIRouter(prefix="/users/{user_id}", tags=["applications & interviews"])
+router = APIRouter(prefix="/users/{user_id}", tags=["applications & interviews"],
+                   dependencies=[Depends(authorize_path_user)])
 
 # Statuses you can set yourself, e.g. after applying on a company website.
 # PENDING_APPROVAL / APPROVED are only ever set by the approval flow.

@@ -58,6 +58,12 @@ def test_extracts_company_and_job_ids():
     assert p.job_ids == [3, 7]
 
 
+def test_jobs_at_company():
+    p = plan_with_rules("Find jobs at Razorpay", PROFILE)
+    assert [s.intent for s in p.steps] == [Intent.FIND_JOBS]
+    assert p.steps[0].params.companies == ["Razorpay"]
+
+
 def test_pasted_jd_captured():
     jd = "We need a Python developer with FastAPI, PostgreSQL and 1 year of experience building APIs."
     p = plan_with_rules(f"Analyze this job description: {jd}", PROFILE).steps[0].params

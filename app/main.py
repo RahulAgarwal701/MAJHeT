@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.agents.runner import get_graph
-from app.api.routes import applications, commands, jobs, users
+from app.api.routes import applications, auth, commands, insights, jobs, users
 
 
 @asynccontextmanager
@@ -26,10 +26,12 @@ app = FastAPI(
     version="0.6.0",
     lifespan=lifespan,
 )
+app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(commands.router)
 app.include_router(jobs.router)
 app.include_router(applications.router)
+app.include_router(insights.router)
 
 
 # Review dashboard (static files, no build step). Local use only: there is no login,

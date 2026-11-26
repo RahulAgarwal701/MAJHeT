@@ -18,6 +18,7 @@ from sqlalchemy.pool import StaticPool
 
 from app import models  # noqa: F401
 from app.config import get_settings
+from app.auth import authorize_path_user, get_current_user
 from app.db import Base, get_db, get_session_factory
 from app.llm import get_gemini
 from app.services import discovery
@@ -35,7 +36,13 @@ def _make_engine():
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def auth_enforced():
+    """Tests that exercise real login use this to turn the auth bypass off."""
+    return False
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, auth_enforced):
     monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path / "uploads"))
     # Never call the real Gemini API from tests; the rule-based logic is used.
     monkeypatch.setattr(get_settings(), "gemini_api_key", None)
@@ -62,6 +69,13 @@ def client(tmp_path, monkeypatch):
 
     app.dependency_overrides[get_db] = override
     app.dependency_overrides[get_session_factory] = lambda: TestSession
+    monkeypatch.setattr(get_settings(), "secret_key", "test-secret-key-0123456789abcdef0123456789")
+    from app.auth import secret_key
+    secret_key.cache_clear()
+    if not auth_enforced:
+        # Most tests exercise features, not login: act as an already signed-in user.
+        app.dependency_overrides[get_current_user] = lambda: None
+        app.dependency_overrides[authorize_path_user] = lambda: None
     with TestClient(app) as c:
         c.session_factory = TestSession
         yield c

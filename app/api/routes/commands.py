@@ -7,12 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents import runner
+from app.auth import authorize_path_user
 from app.db import get_db, get_session_factory
 from app.models import AgentRun, Approval, ApprovalDecision, RunStatus, User
 from app.schemas import ApprovalOut, RunOut
 from app.services import audit
 
-router = APIRouter(prefix="/users/{user_id}", tags=["supervisor"])
+router = APIRouter(prefix="/users/{user_id}", tags=["supervisor"], dependencies=[Depends(authorize_path_user)])
 
 
 class CommandIn(BaseModel):

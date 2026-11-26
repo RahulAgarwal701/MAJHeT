@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     smtp_password: str | None = None  # use an app password, never your main password
     smtp_from: str | None = None
 
+    # Login sessions. Leave SECRET_KEY unset to auto-create one in SECRET_KEY_FILE.
+    secret_key: str | None = None
+    secret_key_file: str = ".secret_key"
+    cookie_secure: bool = False  # set true if you serve the app over HTTPS
+
     # Gemini (free tier). Leave the key unset to run with the offline rule-based logic.
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.8-flash"

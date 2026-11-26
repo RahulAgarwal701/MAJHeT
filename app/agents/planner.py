@@ -140,6 +140,7 @@ def plan_with_rules(text: str, profile: dict) -> CommandPlan:
     locations = _find_terms(text, profile.get("preferred_locations", []) + _KNOWN_LOCATIONS)
     company_types = [c.lower() for c in _find_terms(text.replace("product based", "product-based"), _COMPANY_TYPES)]
     companies = re.findall(r"\bfor (?:a |an )?([A-Z][\w&.]+)(?: \w+)? interview", text)
+    companies += re.findall(r"\b(?:jobs|roles|openings|opportunities|positions) at ([A-Z][\w&.]+(?: [A-Z][\w&.]+)?)", text)
     job_ids = [int(x) for x in re.findall(r"\bjob\s*#?\s*(\d+)\b", lowered)]
     jd = None
     m = re.search(r"job description[:\-]\s*(.+)", text, re.IGNORECASE | re.DOTALL)

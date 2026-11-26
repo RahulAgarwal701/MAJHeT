@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import authorize_path_user
 from app.db import get_db
 from app.models import (
     Application,
@@ -26,7 +27,7 @@ from app.models import (
 from app.schemas import AnalysisOut, DocumentOut, JobOut
 from app.services import audit
 
-router = APIRouter(tags=["jobs & drafts"])
+router = APIRouter(tags=["jobs & drafts"], dependencies=[Depends(authorize_path_user)])
 EDITABLE_APP_STATUSES = [ApplicationStatus.SHORTLISTED, ApplicationStatus.DRAFTED,
                          ApplicationStatus.PENDING_APPROVAL, ApplicationStatus.DECLINED_BY_USER]
 

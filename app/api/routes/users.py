@@ -2,6 +2,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -90,7 +91,10 @@ def patch_profile(user_id: int, body: ProfilePatch, db: Session = Depends(get_db
     changes = body.model_dump(mode="json", exclude_unset=True)
     # Re-validate the merged profile so list cleaning and job-type checks apply.
     current = ProfileIn.model_validate(user.profile, from_attributes=True).model_dump(mode="json")
-    merged = ProfileIn.model_validate({**current, **changes}).model_dump(mode="json")
+    try:
+        merged = ProfileIn.model_validate({**current, **changes}).model_dump(mode="json")
+    except ValidationError as e:
+        raise HTTPException(422, e.errors(include_url=False, include_context=False))
     for key in changes:
         setattr(user.profile, key, merged[key])
     audit.record(db, actor="user", action="profile.updated", entity_type="career_profile", entity_id=user.profile.id, user_id=user.id, details={"fields": sorted(changes)})
@@ -114,7 +118,7 @@ async def upload_resume(user_id: int, file: UploadFile, db: Session = Depends(ge
     if not data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empty file")
     if len(data) > settings.max_resume_bytes:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Resume too large (max 5 MB)")
+        raise HTTPException(413, "Resume too large (max 5 MB)")
 
     filename = Path(file.filename or "resume").name
     try:
@@ -122,7 +126,7 @@ async def upload_resume(user_id: int, file: UploadFile, db: Session = Depends(ge
     except UnsupportedResumeError as e:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(e))
     except Exception:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Could not read this file; is it a valid PDF or DOCX?")
+        raise HTTPException(422, "Could not read this file; is it a valid PDF or DOCX?")
 
     upload_dir = Path(settings.upload_dir) / str(user.id)
     upload_dir.mkdir(parents=True, exist_ok=True)

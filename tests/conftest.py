@@ -1,12 +1,19 @@
+"""Test fixtures.
+
+By default tests use in-memory SQLite (no Docker needed). Set TEST_DATABASE_URL
+to run the same suite against Postgres, e.g.
+    TEST_DATABASE_URL=postgresql+psycopg://majhet:majhet@localhost:5433/majhet_test uv run pytest
+"""
+
 import os
 
-# Use an in-memory SQLite DB for tests so they run without Docker.
-os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
+TEST_DB_URL = os.environ.get("TEST_DATABASE_URL")
+os.environ["DATABASE_URL"] = TEST_DB_URL or "sqlite+pysqlite:///:memory:"
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import close_all_sessions, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import models  # noqa: F401
@@ -15,14 +22,21 @@ from app.db import Base, get_db
 from app.main import app
 
 
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path / "uploads"))
-    engine = create_engine(
+def _make_engine():
+    if TEST_DB_URL:
+        return create_engine(TEST_DB_URL)
+    return create_engine(
         "sqlite+pysqlite:///:memory:",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path / "uploads"))
+    engine = _make_engine()
+    Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     TestSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
@@ -37,3 +51,6 @@ def client(tmp_path, monkeypatch):
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+    close_all_sessions()  # release locks held by sessions tests opened directly
+    Base.metadata.drop_all(engine)
+    engine.dispose()

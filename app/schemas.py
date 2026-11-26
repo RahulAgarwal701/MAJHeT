@@ -91,3 +91,30 @@ class ResumeOut(ORM):
 
 class ResumeDetail(ResumeOut):
     raw_text: str
+
+
+class ApprovalOut(ORM):
+    id: int
+    run_id: str | None
+    target_type: str
+    target_id: int
+    action: str
+    summary: str
+    requested_by: str
+    decision: str
+    comment: str
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class RunOut(ORM):
+    id: str
+    command: str
+    status: str
+    plan: dict
+    results: list
+    execution: list
+    summary: str
+    error: str | None
+    created_at: datetime
+    pending_approvals: list[ApprovalOut] = []

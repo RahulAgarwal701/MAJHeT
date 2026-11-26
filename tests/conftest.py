@@ -18,7 +18,8 @@ from sqlalchemy.pool import StaticPool
 
 from app import models  # noqa: F401
 from app.config import get_settings
-from app.db import Base, get_db
+from app.db import Base, get_db, get_session_factory
+from app.llm import get_claude
 from app.main import app
 
 
@@ -35,6 +36,9 @@ def _make_engine():
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(get_settings(), "upload_dir", str(tmp_path / "uploads"))
+    # Never call the real Claude API from tests; the rule-based planner is used.
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
+    get_claude.cache_clear()
     engine = _make_engine()
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
@@ -48,7 +52,9 @@ def client(tmp_path, monkeypatch):
             db.close()
 
     app.dependency_overrides[get_db] = override
+    app.dependency_overrides[get_session_factory] = lambda: TestSession
     with TestClient(app) as c:
+        c.session_factory = TestSession
         yield c
     app.dependency_overrides.clear()
     close_all_sessions()  # release locks held by sessions tests opened directly

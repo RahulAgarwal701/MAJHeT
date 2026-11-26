@@ -12,8 +12,8 @@ reviewable.
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Project scaffold, Postgres schema + migrations, resume parsing, profile onboarding API | Done |
-| 2 | LangGraph Supervisor, natural-language command endpoint, approval gate | Next |
-| 3 | JD Analyzer, Skill Gap (+ learning plan), Resume agents with reviewable drafts | |
+| 2 | LangGraph Supervisor, natural-language command endpoint, approval gate | Done |
+| 3 | JD Analyzer, Skill Gap (+ learning plan), Resume agents with reviewable drafts | Next |
 | 4 | Job Discovery (public job APIs / RSS) | |
 | 5 | Application agent (approval-gated) and Interview agent (questions + answer evaluation) | |
 | 6 | Tests, review dashboard | |
@@ -60,6 +60,13 @@ Tests run against in-memory SQLite, no Docker needed:
 uv run pytest
 ```
 
+To run the same suite against Postgres:
+
+```bash
+docker compose exec db psql -U majhet -c 'CREATE DATABASE majhet_test'
+TEST_DATABASE_URL=postgresql+psycopg://majhet:majhet@localhost:5433/majhet_test uv run pytest
+```
+
 ## Onboarding API (Phase 1)
 
 | Method | Path | Purpose |
@@ -75,6 +82,29 @@ Resume parsing is rule-based for now (text extraction, contact details,
 sections, ~45 known skills). An LLM pass will refine it once a provider is
 configured.
 
+## Supervisor API (Phase 2)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/users/{id}/commands` | Natural-language command, e.g. `{"text": "Find 20 entry-level AI/ML jobs in India and prepare applications for the top 5"}` |
+| GET | `/users/{id}/runs[/{run_id}]` | Past runs: plan, each agent's result, summary, status |
+| GET | `/users/{id}/approvals` | Actions waiting for your decision (`?decision=approved` etc. for history) |
+| POST | `/users/{id}/approvals/{aid}/decision` | `{"decision": "approved" \| "rejected", "comment": ""}` |
+
+How a run works: the Supervisor plans the command into steps (with Claude when
+`ANTHROPIC_API_KEY` is set, otherwise with a keyword planner), calls each
+specialist agent in order, and consolidates the results. If any agent proposes
+an irreversible action (like submitting an application), the run **pauses**
+with status `awaiting_approval`. It resumes only after you decide on every
+proposal, and only approved items are acted on. Paused runs are checkpointed in
+Postgres, so they survive a server restart.
+
+In Phase 2, the Job Discovery, JD Analyzer, Skill Gap, Resume and Interview
+agents are wired in but report "arrives in Phase N". Approved applications are
+marked `approved`; actually sending them (from your own email account) arrives
+in Phase 5.
+
 ## Secrets
 
-API keys go only in your local `.env` (gitignored). See `.env.example`.
+API keys go only in your local `.env` (gitignored). See `.env.example`:
+add `ANTHROPIC_API_KEY=...` there to let Claude plan commands.

@@ -201,6 +201,32 @@ class Application(TimestampMixin, Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class RunStatus(str, enum.Enum):
+    RUNNING = "running"
+    AWAITING_APPROVAL = "awaiting_approval"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class AgentRun(TimestampMixin, Base):
+    """One natural-language command handled by the Supervisor graph.
+
+    The id doubles as the LangGraph thread id, so a paused run can be resumed.
+    """
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    command: Mapped[str] = mapped_column(Text)
+    status: Mapped[RunStatus] = mapped_column(str_enum(RunStatus), default=RunStatus.RUNNING)
+    plan: Mapped[dict] = mapped_column(JSONType, default=dict)
+    results: Mapped[list] = mapped_column(JSONType, default=list)
+    execution: Mapped[list] = mapped_column(JSONType, default=list)  # what happened after approval
+    summary: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str | None] = mapped_column(Text)
+
+
 class Approval(Base):
     """Human-in-the-loop gate. Nothing irreversible runs without an approved row here."""
 
@@ -208,6 +234,10 @@ class Approval(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agent_runs.id", ondelete="SET NULL"), index=True
+    )
+    summary: Mapped[str] = mapped_column(Text, default="")  # what the user is approving
     target_type: Mapped[str] = mapped_column(String(50))  # application, document
     target_id: Mapped[int] = mapped_column(Integer)
     action: Mapped[str] = mapped_column(String(50))  # submit_application, send_email

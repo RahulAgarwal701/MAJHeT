@@ -1,13 +1,29 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
-from app.api.routes import users
+from app.agents.runner import get_graph
+from app.api.routes import commands, users
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Build the Supervisor graph (and create LangGraph's checkpoint tables) at
+    # startup. Doing it lazily inside a request deadlocks on Postgres, because
+    # the checkpointer's CREATE INDEX CONCURRENTLY waits on the request's own
+    # open transaction.
+    get_graph()
+    yield
+
 
 app = FastAPI(
     title="MAJHeT",
     description="Multi-Agent Job Helper: autonomous job search & career operations.",
-    version="0.1.0",
+    version="0.2.0",
+    lifespan=lifespan,
 )
 app.include_router(users.router)
+app.include_router(commands.router)
 
 
 @app.get("/health", tags=["meta"])
